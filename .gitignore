@@ -50,3 +50,5 @@ AGENTS.md
 
 # SDK de Railway para evaluar .railway/railway.ts
 node_modules/
+
+.jqwik-database

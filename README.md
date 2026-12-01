@@ -83,7 +83,7 @@ erDiagram
     product ||--o{ product_variant : "agregados opcionales"
     business_config { string name; string logo_url; string whatsapp_number; string currency }
     category { string name; int sort_order; bool active }
-    product { string name; string description; string image_url; decimal price; bool active }
+    product { string code; string name; string description; string image_url; decimal price; bool active }
     product_variant { string name; decimal price; bool active }
 ```
 
@@ -113,6 +113,9 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
 | GET · POST | `/api/admin/products` | lista todos con todas sus variantes · crea con sus variantes |
 | PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
+| POST | `/api/admin/precios/sincronizar` | trae los precios de la planilla y devuelve qué cambió |
+
+**Precios desde una planilla.** Cada producto puede tener un `code` único (sin distinguir mayúsculas). Si `PRECIOS_PLANILLA_URL` apunta a una planilla de Google publicada como CSV, con columnas `Código` y `Precio` (las demás se ignoran), `service/precio` la descarga, la interpreta entera y recién entonces pisa el precio base de cada producto cuyo código aparece; las variantes no se tocan. Los precios se leen como los escribe una planilla en es-AR (`$ 1.234,50`) o en en-US (`1,234.50`). El catálogo público vuelve a leerla cuando venció la vigencia y, si Google no responde, sigue con los precios de la base. El panel la fuerza con `POST /api/admin/precios/sincronizar`, que devuelve los precios actualizados y sin cambios, los códigos que no tiene ningún producto y las filas para revisar. La descarga sigue redirecciones y tiene tope de 5 segundos y 2 MB.
 
 **Reconciliación de variantes.** `PUT /api/admin/products/{id}` recibe la lista completa deseada: una variante con `id` existente se actualiza en el lugar, una con `id: null` se crea y una que estaba en la base pero no vino se borra.
 
@@ -134,6 +137,8 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | credenciales del panel. **Obligatorias** |
 | `ACCESS_JWT_MODE` | `off` (default), `report` o `enforce` |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | equipo y aplicación de Cloudflare Access |
+| `PRECIOS_PLANILLA_URL` | planilla de Google publicada como CSV (sólo `https://`). Vacía, no hay sincronización |
+| `PRECIOS_PLANILLA_VIGENCIA` | cada cuánto el catálogo vuelve a leer la planilla; default `5m` |
 
 `.env.example` muestra la forma; el `.env` local lo carga `spring-dotenv` y nunca se versiona. El hash de la contraseña se genera en la máquina, sin mandarla a ningún sitio:
 

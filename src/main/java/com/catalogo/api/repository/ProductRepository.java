@@ -27,6 +27,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     boolean existsByCategoryId(Long categoryId);
 
+    List<Product> findByCodeIsNotNull();
+
+    Optional<Product> findByCodeIgnoreCase(String code);
+
     @Query("""
             SELECT DISTINCT p FROM Product p
             LEFT JOIN FETCH p.variants

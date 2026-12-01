@@ -51,6 +51,9 @@ app:
     mode: ${ACCESS_JWT_MODE:off}
     team-domain: ${ACCESS_TEAM_DOMAIN:}
     audience: ${ACCESS_AUDIENCE:}
+  precios:
+    url: ${PRECIOS_PLANILLA_URL:}
+    vigencia: ${PRECIOS_PLANILLA_VIGENCIA:5m}
   admin:
     username: ${ADMIN_USERNAME}
     password-hash: ${ADMIN_PASSWORD_HASH}

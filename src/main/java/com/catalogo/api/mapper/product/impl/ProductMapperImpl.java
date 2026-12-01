@@ -22,6 +22,7 @@ public class ProductMapperImpl implements ProductMapper {
 
         return new ProductResponse(
                 product.getId(),
+                product.getCode(),
                 product.getName(),
                 product.getDescription(),
                 product.getImageUrl(),
@@ -39,6 +40,7 @@ public class ProductMapperImpl implements ProductMapper {
 
         return new AdminProductResponse(
                 product.getId(),
+                product.getCode(),
                 product.getName(),
                 product.getDescription(),
                 product.getImageUrl(),

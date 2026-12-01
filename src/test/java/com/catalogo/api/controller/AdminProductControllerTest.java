@@ -1,7 +1,10 @@
 package com.catalogo.api.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,8 +13,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.catalogo.api.dto.request.ProductRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.AdminProductVariantResponse;
+import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.service.jwt.JwtService;
@@ -19,6 +24,7 @@ import com.catalogo.api.service.product.ProductService;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -55,7 +61,7 @@ class AdminProductControllerTest {
     @Test
     void getProducts_returns200WithList() throws Exception {
         when(productService.getAllProductsForAdmin()).thenReturn(List.of(
-                new AdminProductResponse(1L, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0,
+                new AdminProductResponse(1L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0,
                         List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true)))));
 
         mockMvc.perform(get("/api/admin/products"))
@@ -66,7 +72,7 @@ class AdminProductControllerTest {
     @Test
     void createProduct_returns201_whenPayloadIsValid() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                10L, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
+                10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
                 List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true))));
 
         mockMvc.perform(post("/api/admin/products")
@@ -80,7 +86,7 @@ class AdminProductControllerTest {
     @Test
     void createProduct_returns201_whenVariantsArrayIsEmpty() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                11L, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
+                11L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
 
         String body = """
                 {
@@ -101,7 +107,7 @@ class AdminProductControllerTest {
     @Test
     void createProduct_returns201_whenVariantsFieldIsAbsent() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                12L, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
+                12L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
 
         String body = """
                 {"name": "Gaseosa", "price": 2200.00, "categoryId": 1, "active": true}""";
@@ -170,7 +176,7 @@ class AdminProductControllerTest {
     @Test
     void updateProduct_returns200_whenFound() throws Exception {
         when(productService.updateProduct(eq(1L), any())).thenReturn(new AdminProductResponse(
-                1L, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
+                1L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
                 List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true))));
 
         mockMvc.perform(put("/api/admin/products/1")
@@ -204,5 +210,81 @@ class AdminProductControllerTest {
 
         mockMvc.perform(delete("/api/admin/products/99"))
                 .andExpect(status().isNotFound());
+    }
+
+    private static String conCodigo(String codigo) {
+        return VALID_BODY.replace("\"name\": \"Muzzarella\"", "\"code\": \"" + codigo + "\",\n  \"name\": \"Muzzarella\"");
+    }
+
+    @Test
+    void crearUnProductoAceptaUnCodigoDeCincuentaCaracteres() throws Exception {
+        when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
+                10L, "A".repeat(50), "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of()));
+
+        mockMvc.perform(post("/api/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(conCodigo("A".repeat(50))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("A".repeat(50)));
+
+        ArgumentCaptor<ProductRequest> pedido = ArgumentCaptor.forClass(ProductRequest.class);
+        verify(productService).createProduct(pedido.capture());
+        assertThat(pedido.getValue().code()).isEqualTo("A".repeat(50));
+    }
+
+    @Test
+    void crearUnProductoConUnCodigoDeMasDeCincuentaCaracteresDevuelve400() throws Exception {
+        mockMvc.perform(post("/api/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(conCodigo("A".repeat(51))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.code").exists());
+    }
+
+    @Test
+    void actualizarUnProductoConUnCodigoDeMasDeCincuentaCaracteresDevuelve400() throws Exception {
+        mockMvc.perform(put("/api/admin/products/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(conCodigo("A".repeat(51))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.code").exists());
+    }
+
+    @Test
+    void elCodigoEsOpcionalEnElPedido() throws Exception {
+        when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
+                10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of()));
+
+        mockMvc.perform(post("/api/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<ProductRequest> pedido = ArgumentCaptor.forClass(ProductRequest.class);
+        verify(productService).createProduct(pedido.capture());
+        assertThat(pedido.getValue().code()).isNull();
+    }
+
+    @Test
+    void crearUnProductoConUnCodigoRepetidoDevuelve409() throws Exception {
+        when(productService.createProduct(any())).thenThrow(new ConflictException("El código PIZ-01 ya lo tiene otro producto"));
+
+        mockMvc.perform(post("/api/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(conCodigo("PIZ-01")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("Conflict"));
+    }
+
+    @Test
+    void elListadoDeAdministracionExponeElCodigo() throws Exception {
+        when(productService.getAllProductsForAdmin()).thenReturn(List.of(
+                new AdminProductResponse(1L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of()),
+                new AdminProductResponse(2L, null, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, true, 1, List.of())));
+
+        mockMvc.perform(get("/api/admin/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].code").value("PIZ-01"))
+                .andExpect(jsonPath("$[1].code").value(nullValue()));
     }
 }
