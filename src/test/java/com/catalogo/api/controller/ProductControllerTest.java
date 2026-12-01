@@ -21,7 +21,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-// addFilters = false -- see BusinessConfigControllerTest for why.
 @WebMvcTest(ProductController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class ProductControllerTest {
@@ -32,7 +31,6 @@ class ProductControllerTest {
     @MockitoBean
     private ProductService productService;
 
-    // See BusinessConfigControllerTest for why JwtService needs mocking here too.
     @MockitoBean
     private JwtService jwtService;
 

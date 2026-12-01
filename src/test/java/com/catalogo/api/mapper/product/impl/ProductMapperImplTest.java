@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.entity.Category;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,6 @@ class ProductMapperImplTest {
         assertThat(response.price()).isEqualByComparingTo("8000.00");
         assertThat(response.variants()).hasSize(1);
         assertThat(response.variants().get(0).name()).isEqualTo("Extra queso");
-        // Mapping must never touch the managed collection itself.
         assertThat(product.getVariants()).hasSize(2);
     }
 

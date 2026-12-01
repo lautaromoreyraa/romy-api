@@ -18,10 +18,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Everything here requires a valid JWT -- enforced by SecurityConfig's
- * "/api/admin/**" rule, not by anything in this class.
- */
 @RestController
 @RequestMapping("/api/admin/categories")
 @RequiredArgsConstructor
@@ -45,9 +41,6 @@ public class AdminCategoryController {
         return categoryService.updateCategory(id, request);
     }
 
-    // Literal "/reorder" outranks "/{id}" in Spring's path matching (exact
-    // segment beats a variable at the same depth), so this never gets
-    // shadowed by updateCategory/deleteCategory.
     @PutMapping("/reorder")
     public List<AdminCategoryResponse> reorderCategories(@Valid @RequestBody CategoryReorderRequest request) {
         return categoryService.reorderCategories(request.orderedIds());

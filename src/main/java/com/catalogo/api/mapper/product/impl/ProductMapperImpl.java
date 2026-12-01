@@ -4,8 +4,8 @@ import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.AdminProductVariantResponse;
 import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.dto.response.ProductVariantResponse;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.mapper.product.ProductMapper;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -15,9 +15,6 @@ public class ProductMapperImpl implements ProductMapper {
 
     @Override
     public ProductResponse toResponse(Product product) {
-        // Builds a new list -- never touches product.getVariants() itself,
-        // so mapping inside a transaction can't accidentally trip
-        // orphanRemoval on the managed collection.
         List<ProductVariantResponse> activeVariants = product.getVariants().stream()
                 .filter(ProductVariant::isActive)
                 .map(variant -> new ProductVariantResponse(variant.getId(), variant.getName(), variant.getPrice()))

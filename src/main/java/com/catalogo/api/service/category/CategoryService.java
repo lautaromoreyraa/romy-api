@@ -14,25 +14,11 @@ public interface CategoryService {
 
     List<AdminCategoryResponse> getAllCategoriesForAdmin();
 
-    /** displayOrder is never taken from the request -- new categories always append at the end. */
     AdminCategoryResponse createCategory(CategoryRequest request);
 
-    /** @throws ResourceNotFoundException if the category doesn't exist. */
     AdminCategoryResponse updateCategory(Long id, CategoryRequest request);
 
-    /**
-     * @throws ResourceNotFoundException if the category doesn't exist.
-     * @throws ConflictException if the category still has products assigned to it.
-     */
     void deleteCategory(Long id);
 
-    /**
-     * Repositions every category in one shot: displayOrder becomes the index
-     * of each id within {@code orderedIds}.
-     *
-     * @throws InvalidReferenceException if orderedIds doesn't contain
-     *     exactly the set of existing category ids (missing, unknown, or
-     *     duplicated ids)
-     */
     List<AdminCategoryResponse> reorderCategories(List<Long> orderedIds);
 }

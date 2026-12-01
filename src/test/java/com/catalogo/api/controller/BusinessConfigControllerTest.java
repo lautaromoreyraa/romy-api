@@ -16,11 +16,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-// addFilters = false: this endpoint is public (see SecurityConfig), but
-// @WebMvcTest doesn't load SecurityConfig itself (not a controller/filter
-// bean), so without this it would fall back to Spring Boot's own
-// deny-by-default security and every request here would 401. The real
-// public-vs-authenticated rules are exercised in AdminSecurityIntegrationTest.
 @WebMvcTest(BusinessConfigController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class BusinessConfigControllerTest {
@@ -31,10 +26,6 @@ class BusinessConfigControllerTest {
     @MockitoBean
     private BusinessConfigService businessConfigService;
 
-    // JwtAuthenticationFilter is a registered Filter bean, so @WebMvcTest
-    // picks it up even though this test doesn't exercise it -- it just
-    // needs to be constructible. See AdminSecurityIntegrationTest for the
-    // real filter chain behavior.
     @MockitoBean
     private JwtService jwtService;
 

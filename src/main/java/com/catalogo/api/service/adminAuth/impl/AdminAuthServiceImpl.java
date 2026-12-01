@@ -32,10 +32,6 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     @Override
     public LoginResponse login(LoginRequest request) {
         boolean usernameMatches = adminUsername.equals(request.username());
-        // Always run the bcrypt comparison, even when the username already
-        // failed, so a wrong-username request takes roughly the same time
-        // as a wrong-password one -- and the error message never says which
-        // field was wrong.
         boolean passwordMatches = passwordEncoder.matches(request.password(), adminPasswordHash);
 
         if (!usernameMatches || !passwordMatches) {

@@ -2,7 +2,7 @@ package com.catalogo.api.mapper.category.impl;
 
 import com.catalogo.api.dto.response.AdminCategoryResponse;
 import com.catalogo.api.dto.response.CategoryResponse;
-import com.catalogo.api.entity.Category;
+import com.catalogo.api.domain.Category;
 import com.catalogo.api.mapper.category.CategoryMapper;
 import org.springframework.stereotype.Component;
 

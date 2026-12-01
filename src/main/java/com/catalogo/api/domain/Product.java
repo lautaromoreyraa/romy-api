@@ -1,4 +1,4 @@
-package com.catalogo.api.entity;
+package com.catalogo.api.domain;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -24,11 +24,6 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-/**
- * A catalog item. Has its own base {@code price} -- variants are optional,
- * additive add-ons (see {@link ProductVariant}): the sellable total is
- * price + each selected/active variant's price, never a replacement for it.
- */
 @Entity
 @Table(name = "product")
 @Getter

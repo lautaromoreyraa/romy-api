@@ -1,4 +1,4 @@
-package com.catalogo.api.entity;
+package com.catalogo.api.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,12 +19,6 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-/**
- * An optional, additive add-on for a product (e.g. a pizza topping or
- * sauce). {@code price} here is a delta added on top of Product.price when
- * this variant is selected/active -- not a standalone sellable price. A
- * product can have zero, one, or several variants; none is required.
- */
 @Entity
 @Table(name = "product_variant")
 @Getter

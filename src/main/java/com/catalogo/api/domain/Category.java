@@ -1,4 +1,4 @@
-package com.catalogo.api.entity;
+package com.catalogo.api.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -15,20 +15,14 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-/**
- * Branding and identity of the business running this catalog instance.
- * Exactly one row is expected per deployment -- cloning the template for a
- * new business means seeding a new database with its own row here, never
- * changing code.
- */
 @Entity
-@Table(name = "business_config")
+@Table(name = "category")
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class BusinessConfig {
+public class Category {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -37,14 +31,11 @@ public class BusinessConfig {
     @Column(nullable = false, length = 120)
     private String name;
 
-    @Column(name = "logo_url", length = 500)
-    private String logoUrl;
+    @Column(name = "display_order", nullable = false)
+    private Integer displayOrder;
 
-    @Column(name = "whatsapp_number", nullable = false, length = 20)
-    private String whatsappNumber;
-
-    @Column(nullable = false, length = 3)
-    private String currency;
+    @Column(nullable = false)
+    private boolean active;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
