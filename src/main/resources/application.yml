@@ -4,7 +4,7 @@ server:
 
 spring:
   application:
-    name: catalogo-api
+    name: romy-api
   profiles:
     active: dev
   lifecycle:

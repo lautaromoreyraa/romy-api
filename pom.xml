@@ -9,10 +9,10 @@
 		<relativePath/>
 	</parent>
 	<groupId>com.catalogo</groupId>
-	<artifactId>catalogo-api</artifactId>
+	<artifactId>romy-api</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>catalogo-api</name>
-	<description>Reusable online catalog API with WhatsApp checkout</description>
+	<name>romy-api</name>
+	<description>API del catálogo de precios de Librería Romy, clonada de la plantilla catalogo-api</description>
 
 	<properties>
 		<java.version>21</java.version>

@@ -1,9 +1,9 @@
 import { defineRailway, project, service } from "railway/iac";
 
-export const partial = "catalogo-api";
+export const partial = "romy-api";
 
 export default defineRailway(() => {
-  const api = service("catalogo-api", {
+  const api = service("romy-api", {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     healthcheck: "/actuator/health",
     healthcheckTimeout: 180,

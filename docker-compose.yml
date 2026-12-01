@@ -1,12 +1,12 @@
 services:
   mysql:
     image: mysql:9
-    container_name: catalogo-api-mysql
+    container_name: romy-api-mysql
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: catalogo_dev
-      MYSQL_USER: catalogo
-      MYSQL_PASSWORD: catalogo
+      MYSQL_DATABASE: romy_dev
+      MYSQL_USER: romy
+      MYSQL_PASSWORD: romy
       MYSQL_ROOT_PASSWORD: root
       TZ: UTC
     command:
@@ -14,7 +14,7 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+00:00
     ports:
-      - "127.0.0.1:3306:3306"
+      - "127.0.0.1:3308:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
       interval: 5s
@@ -22,7 +22,7 @@ services:
       retries: 20
       start_period: 30s
     volumes:
-      - catalogo_mysql_data:/var/lib/mysql
+      - romy_mysql_data:/var/lib/mysql
 
 volumes:
-  catalogo_mysql_data:
+  romy_mysql_data:

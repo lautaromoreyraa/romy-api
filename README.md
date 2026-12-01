@@ -1,8 +1,8 @@
-# catalogo-api
+# romy-api
 
-Backend de una **plantilla de catálogo online con pedidos por WhatsApp**. El cliente recorre el catálogo, arma una lista y la manda por WhatsApp; el cobro se arregla por fuera de la aplicación, sin pasarela de pagos.
+API del catálogo de precios de **Librería y Mercería Romy** (Resistencia, desde 2003). El cliente entra desde la descripción del WhatsApp Business de Romy, consulta precios y manda una lista por WhatsApp. Los precios salen de una planilla de Google que Romy actualiza; productos, fotos y categorías se cargan en el panel.
 
-La plantilla no sabe de ningún rubro. Lo propio de cada negocio (nombre, logo, WhatsApp, moneda, catálogo) vive en la base y en variables de entorno, nunca en el código. Cada negocio es un clon de este repo con su propia base y su propio despliegue. El cliente web es [catalogo-frontend](https://github.com/lautaromoreyraa/catalogo-frontend).
+Es un clon de [catalogo-api](https://github.com/lautaromoreyraa/catalogo-api) y comparte su historia: todo lo que sigue describe la plantilla, que este repo usa sin cambios de código. Lo propio de Romy es el nombre del servicio, la base local (`romy_dev` en el puerto 3308) y los datos de ejemplo de `dev-seed.sql`, con los mismos códigos que la planilla modelo. Su cliente es [romy-frontend](https://github.com/lautaromoreyraa/romy-frontend).
 
 ## Stack
 
@@ -151,7 +151,7 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 Requisitos: Java 21 y un motor de contenedores (Podman o Docker).
 
 ```bash
-docker compose up -d          # MySQL 9 en 127.0.0.1:3306
+docker compose up -d          # MySQL 9 en 127.0.0.1:3308
 cp .env.example .env          # completar JWT_SECRET y ADMIN_*
 ./mvnw spring-boot:run        # API en http://localhost:8080
 ```
@@ -159,8 +159,8 @@ cp .env.example .env          # completar JWT_SECRET y ADMIN_*
 Datos de ejemplo:
 
 ```bash
-docker exec -i catalogo-api-mysql mysql --default-character-set=utf8mb4 \
-  -ucatalogo -pcatalogo catalogo_dev < src/main/resources/db/dev-seed.sql
+docker exec -i romy-api-mysql mysql --default-character-set=utf8mb4 \
+  -uromy -promy romy_dev < src/main/resources/db/dev-seed.sql
 ```
 
 ## Tests
