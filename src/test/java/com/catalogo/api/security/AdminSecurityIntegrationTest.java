@@ -10,10 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.catalogo.api.entity.BusinessConfig;
-import com.catalogo.api.entity.Category;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.BusinessConfig;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;

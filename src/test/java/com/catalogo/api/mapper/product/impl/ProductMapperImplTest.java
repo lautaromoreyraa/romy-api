@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.entity.Category;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;

@@ -1,4 +1,4 @@
-package com.catalogo.api.entity;
+package com.catalogo.api.domain;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;

@@ -9,7 +9,7 @@ import static org.mockito.Mockito.when;
 import com.catalogo.api.dto.request.CategoryRequest;
 import com.catalogo.api.dto.response.AdminCategoryResponse;
 import com.catalogo.api.dto.response.CategoryResponse;
-import com.catalogo.api.entity.Category;
+import com.catalogo.api.domain.Category;
 import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;

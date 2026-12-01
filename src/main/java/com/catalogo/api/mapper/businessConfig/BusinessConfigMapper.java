@@ -1,7 +1,7 @@
 package com.catalogo.api.mapper.businessConfig;
 
 import com.catalogo.api.dto.response.BusinessConfigResponse;
-import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.domain.BusinessConfig;
 
 /**
  * Entity-to-DTO mapping for BusinessConfig, kept out of

@@ -2,7 +2,7 @@ package com.catalogo.api.service.businessConfig.impl;
 
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
-import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.businessConfig.BusinessConfigMapper;
 import com.catalogo.api.repository.BusinessConfigRepository;

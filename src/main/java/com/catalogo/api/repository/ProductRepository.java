@@ -1,6 +1,6 @@
 package com.catalogo.api.repository;
 
-import com.catalogo.api.entity.Product;
+import com.catalogo.api.domain.Product;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
