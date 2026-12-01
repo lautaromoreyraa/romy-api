@@ -5,6 +5,7 @@ import java.util.List;
 
 public record AdminProductResponse(
         Long id,
+        String code,
         String name,
         String description,
         String imageUrl,

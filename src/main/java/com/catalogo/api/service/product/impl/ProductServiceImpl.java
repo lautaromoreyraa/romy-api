@@ -7,11 +7,13 @@ import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.product.ProductMapper;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import com.catalogo.api.service.product.ProductService;
 import java.util.List;
 import java.util.Map;
@@ -29,10 +31,12 @@ public class ProductServiceImpl implements ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
+    private final SincronizacionDePreciosService sincronizacionDePreciosService;
 
     @Override
     @Transactional(readOnly = true)
     public List<ProductResponse> getProducts(Long categoryId) {
+        sincronizacionDePreciosService.sincronizarSiVencio();
         return productRepository.findActiveWithVariants(categoryId).stream()
                 .map(productMapper::toResponse)
                 .toList();
@@ -41,6 +45,7 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional(readOnly = true)
     public ProductResponse getProduct(Long id) {
+        sincronizacionDePreciosService.sincronizarSiVencio();
         Product product = productRepository.findActiveByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
@@ -58,11 +63,14 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional
     public AdminProductResponse createProduct(ProductRequest request) {
+        String code = normalizarCodigo(request.code());
+        exigirCodigoLibre(code, null);
         Category category = requireCategory(request.categoryId());
 
         int nextOrder = productRepository.findMaxDisplayOrderByCategoryId(category.getId()) + 1;
 
         Product product = Product.builder()
+                .code(code)
                 .category(category)
                 .name(request.name())
                 .description(request.description())
@@ -83,8 +91,11 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
+        String code = normalizarCodigo(request.code());
+        exigirCodigoLibre(code, product.getId());
         Category category = requireCategory(request.categoryId());
 
+        product.setCode(code);
         product.setCategory(category);
         product.setName(request.name());
         product.setDescription(request.description());
@@ -103,6 +114,24 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
         productRepository.delete(product);
+    }
+
+    private static String normalizarCodigo(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        return code.strip();
+    }
+
+    private void exigirCodigoLibre(String code, Long productoActual) {
+        if (code == null) {
+            return;
+        }
+        productRepository.findByCodeIgnoreCase(code)
+                .filter(otro -> !otro.getId().equals(productoActual))
+                .ifPresent(otro -> {
+                    throw new ConflictException("El código " + code + " ya lo tiene otro producto");
+                });
     }
 
     private void reconcileVariants(Product product, List<ProductVariantRequest> variantRequests) {
