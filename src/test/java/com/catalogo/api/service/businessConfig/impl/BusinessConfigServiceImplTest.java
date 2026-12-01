@@ -17,12 +17,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/**
- * Uses the real BusinessConfigMapperImpl, not a mock -- only the repository
- * (actual I/O) is mocked. The mapper is a pure function; mocking it too
- * would mean these tests stop exercising real mapping and just assert
- * whatever the mock was told to return.
- */
 @ExtendWith(MockitoExtension.class)
 class BusinessConfigServiceImplTest {
 
@@ -82,7 +76,6 @@ class BusinessConfigServiceImplTest {
         assertThat(response.name()).isEqualTo("Tano Pizzas");
         assertThat(response.whatsappNumber()).isEqualTo("5493624000000");
         assertThat(response.currency()).isEqualTo("USD");
-        // The same managed entity was mutated in place, ready for dirty-checking to flush it.
         assertThat(existing.getName()).isEqualTo("Tano Pizzas");
     }
 

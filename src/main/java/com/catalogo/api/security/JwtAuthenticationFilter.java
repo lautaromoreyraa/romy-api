@@ -16,14 +16,6 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/**
- * Reads "Authorization: Bearer <token>" on every request. A missing header
- * simply leaves the request unauthenticated (fine for public endpoints); an
- * invalid/expired one is treated the same way -- it's authorizeHttpRequests
- * downstream (see SecurityConfig) that turns "unauthenticated" into a 401
- * for the /api/admin/** paths that actually require it, via
- * AdminAuthenticationEntryPoint.
- */
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -46,9 +38,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException | IllegalArgumentException ex) {
-                // Bad signature, malformed, or expired: leave the context
-                // empty rather than authenticate. Let authorizeHttpRequests
-                // + AdminAuthenticationEntryPoint decide what happens next.
                 SecurityContextHolder.clearContext();
             }
         }

@@ -28,7 +28,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** Uses the real ProductMapperImpl -- see BusinessConfigServiceImplTest for why. */
 @ExtendWith(MockitoExtension.class)
 class ProductServiceImplTest {
 
@@ -69,16 +68,9 @@ class ProductServiceImplTest {
         assertThat(result.get(0).price()).isEqualByComparingTo("8000.00");
         assertThat(result.get(0).variants()).hasSize(1);
         assertThat(result.get(0).variants().get(0).name()).isEqualTo("Extra queso");
-        // The managed collection itself must stay untouched by the mapping.
         assertThat(muzzarella.getVariants()).hasSize(2);
     }
 
-    /**
-     * The old model excluded a product from the catalog once every variant
-     * was deactivated, because the variant WAS the price -- nothing left to
-     * sell. That's no longer true: the product has its own base price, so
-     * it stays sellable (and visible) with zero active add-ons.
-     */
     @Test
     void getProducts_stillIncludesProduct_whenEveryVariantIsInactive() {
         Product product = Product.builder()
@@ -146,7 +138,6 @@ class ProductServiceImplTest {
         assertThat(result.variants()).isEmpty();
     }
 
-    // --- Admin: create / update / delete -------------------------------
 
     @Test
     void createProduct_savesProductWithVariants_whenCategoryExists() {
@@ -273,10 +264,6 @@ class ProductServiceImplTest {
                 .isInstanceOf(InvalidReferenceException.class);
     }
 
-    /**
-     * The specific case flagged before coding: updating an existing
-     * variant must preserve its id, not delete-and-recreate it.
-     */
     @Test
     void updateProduct_preservesVariantId_whenUpdatingAnExistingVariant() {
         Product product = productWithVariants(List.of(
@@ -297,10 +284,6 @@ class ProductServiceImplTest {
         assertThat(updated.price()).isEqualByComparingTo("1200.00");
     }
 
-    /**
-     * The realistic case: update one, add one, and implicitly remove one
-     * (by omitting it) in the same payload.
-     */
     @Test
     void updateProduct_reconcilesUpdateAddAndRemove_inASinglePayload() {
         Product product = productWithVariants(new ArrayList<>(List.of(
@@ -312,9 +295,8 @@ class ProductServiceImplTest {
         ProductRequest request = new ProductRequest(
                 "Cuaderno", null, null, new BigDecimal("2100.00"), 2L, true,
                 List.of(
-                        new ProductVariantRequest(100L, "Tapa reforzada premium", new BigDecimal("500.00"), true), // update
-                        new ProductVariantRequest(null, "Hojas rayadas", new BigDecimal("300.00"), true) // add
-                        // 101L (Separadores) omitted -> remove
+                        new ProductVariantRequest(100L, "Tapa reforzada premium", new BigDecimal("500.00"), true),
+                        new ProductVariantRequest(null, "Hojas rayadas", new BigDecimal("300.00"), true)
                         ));
 
         AdminProductResponse response = productService.updateProduct(1L, request);
@@ -325,7 +307,7 @@ class ProductServiceImplTest {
         assertThat(response.variants())
                 .filteredOn(v -> v.name().equals("Tapa reforzada premium"))
                 .extracting(AdminProductVariantResponse::id)
-                .containsExactly(100L); // preserved, not regenerated
+                .containsExactly(100L);
         assertThat(product.getVariants()).noneMatch(v -> v.getId() != null && v.getId().equals(101L));
     }
 

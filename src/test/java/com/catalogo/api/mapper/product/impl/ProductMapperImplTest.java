@@ -29,7 +29,6 @@ class ProductMapperImplTest {
         assertThat(response.price()).isEqualByComparingTo("8000.00");
         assertThat(response.variants()).hasSize(1);
         assertThat(response.variants().get(0).name()).isEqualTo("Extra queso");
-        // Mapping must never touch the managed collection itself.
         assertThat(product.getVariants()).hasSize(2);
     }
 

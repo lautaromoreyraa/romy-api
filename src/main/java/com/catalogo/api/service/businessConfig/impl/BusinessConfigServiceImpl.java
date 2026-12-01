@@ -40,9 +40,6 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
         config.setWhatsappNumber(request.whatsappNumber());
         config.setCurrency(request.currency());
 
-        // No explicit save() call needed: `config` is a managed entity
-        // inside this @Transactional method, so Hibernate's dirty checking
-        // flushes these field changes on commit.
         return businessConfigMapper.toResponse(config);
     }
 }

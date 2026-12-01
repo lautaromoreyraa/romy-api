@@ -15,12 +15,6 @@ import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-/**
- * Branding and identity of the business running this catalog instance.
- * Exactly one row is expected per deployment -- cloning the template for a
- * new business means seeding a new database with its own row here, never
- * changing code.
- */
 @Entity
 @Table(name = "business_config")
 @Getter

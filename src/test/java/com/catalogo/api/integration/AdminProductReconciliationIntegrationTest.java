@@ -27,19 +27,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-/**
- * Full application context, real MySQL -- the reconciliation logic in
- * ProductService is the most fragile piece of this phase, so it's verified
- * against the actual database, not just mocks: an id "preserved" in a
- * Mockito test could still be wrong if the real JPA/Hibernate wiring
- * behaved differently than the mock assumed.
- */
 @Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
         "app.jwt.secret=integration-test-secret-key-at-least-32-bytes-long",
         "app.jwt.expiration-hours=8",
         "app.admin.username=admin",
-        // bcrypt hash of "test-password-123" -- test fixture only, not a real secret.
         "app.admin.password-hash=$2a$10$1lBUFJewmbH3jPlhO7yFEuCRUTSGxf26k7CByJ4HqBvVA2GVdb/xu"
 })
 @AutoConfigureMockMvc
@@ -71,12 +63,6 @@ class AdminProductReconciliationIntegrationTest {
         token = obtainRealToken();
     }
 
-    /**
-     * The realistic case flagged before coding: one variant updated (must
-     * keep its id), one added (no id in the payload), one implicitly
-     * removed by omission -- all in the same PUT. Verified against the
-     * real database afterwards, not just the response body.
-     */
     @Test
     void reconciliation_updatesExistingVariant_addsNewOne_removesOmittedOne_inOnePayload() throws Exception {
         String createBody = """
@@ -115,7 +101,6 @@ class AdminProductReconciliationIntegrationTest {
         final long finalA4Id = a4Id;
         final long finalA5Id = a5Id;
 
-        // Update A4 (keep its id), add "Oficio" (no id), omit A5 (delete).
         String updateBody = """
                 {
                   "name": "Cuaderno",
@@ -154,15 +139,9 @@ class AdminProductReconciliationIntegrationTest {
                 .filter(v -> v.getName().equals("Oficio"))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("The new variant was not created"));
-        assertThat(newVariant.getId()).isNotEqualTo(finalA5Id); // doesn't reuse the deleted row's id
+        assertThat(newVariant.getId()).isNotEqualTo(finalA5Id);
     }
 
-    /**
-     * The opposite of the old Fase 3c invariant: variants are optional now,
-     * so sending an empty array is a legitimate "remove every add-on" and
-     * must succeed, actually clearing the product's variants in the
-     * database (orphanRemoval), not 400.
-     */
     @Test
     void updateProduct_succeedsAndRemovesEveryVariant_whenVariantsArrayIsEmpty() throws Exception {
         Product existing = createProductDirectly("Fugazzeta", List.of(

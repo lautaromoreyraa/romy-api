@@ -24,7 +24,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** Uses the real CategoryMapperImpl -- see BusinessConfigServiceImplTest for why. */
 @ExtendWith(MockitoExtension.class)
 class CategoryServiceImplTest {
 

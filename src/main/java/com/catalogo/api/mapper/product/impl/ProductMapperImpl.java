@@ -15,9 +15,6 @@ public class ProductMapperImpl implements ProductMapper {
 
     @Override
     public ProductResponse toResponse(Product product) {
-        // Builds a new list -- never touches product.getVariants() itself,
-        // so mapping inside a transaction can't accidentally trip
-        // orphanRemoval on the managed collection.
         List<ProductVariantResponse> activeVariants = product.getVariants().stream()
                 .filter(ProductVariant::isActive)
                 .map(variant -> new ProductVariantResponse(variant.getId(), variant.getName(), variant.getPrice()))

@@ -6,7 +6,7 @@
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
 		<version>4.1.2</version>
-		<relativePath/> <!-- lookup parent from repository -->
+		<relativePath/>
 	</parent>
 	<groupId>com.catalogo</groupId>
 	<artifactId>catalogo-api</artifactId>
@@ -16,8 +16,6 @@
 
 	<properties>
 		<java.version>21</java.version>
-		<!-- 4.1.2 gestiona Jackson 3.1.7 y 2.21.7; se fijan las ultimas de cada linea
-		     (3 para Spring, 2 para las librerias que todavia lo usan, como jjwt). -->
 		<jackson-bom.version>3.1.8</jackson-bom.version>
 		<jackson-2-bom.version>2.21.8</jackson-2-bom.version>
 		<archunit.version>1.4.1</archunit.version>
@@ -28,7 +26,6 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
-		<!-- Sonda de salud para Railway y el healthcheck del contenedor -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
@@ -45,9 +42,6 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
-		<!-- Nimbus JWT decoder for the Cloudflare Access token (AccessJwtFilter):
-		     validates the RS256 signature against Access's JWKS, which jjwt
-		     (used for our own HS256 admin token) doesn't fetch on its own. -->
 		<dependency>
 			<groupId>org.springframework.security</groupId>
 			<artifactId>spring-security-oauth2-jose</artifactId>
@@ -71,11 +65,6 @@
 			<scope>runtime</scope>
 		</dependency>
 
-		<!-- Loads a git-ignored .env file in dev so JWT_SECRET / ADMIN_* never
-		     need a hardcoded fallback in application.yml; prod sets real
-		     env vars, dev sets the same names via .env. springboot3-dotenv
-		     (not the plain spring-dotenv artifact) is the one that
-		     auto-registers via Spring Boot's own auto-configuration. -->
 		<dependency>
 			<groupId>me.paulschwarz</groupId>
 			<artifactId>springboot3-dotenv</artifactId>

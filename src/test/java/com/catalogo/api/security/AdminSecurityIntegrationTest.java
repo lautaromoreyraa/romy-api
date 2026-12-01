@@ -31,24 +31,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-/**
- * Full application context, real SecurityFilterChain -- unlike the
- * @WebMvcTest(addFilters = false) controller tests, this is the one that
- * actually proves the JWT mechanism works end to end:
- *  - public catalog GETs stay open with no token
- *  - a missing/garbage token on /api/admin/** gets THIS app's ErrorResponse
- *    shape (via AdminAuthenticationEntryPoint), not Spring Security's
- *    default 401 page
- *  - a real login issues a real token that a real admin request can use
- *  - bad credentials at login produce the same 401 shape, with no hint of
- *    which field (username vs password) was wrong
- */
 @Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
         "app.jwt.secret=integration-test-secret-key-at-least-32-bytes-long",
         "app.jwt.expiration-hours=8",
         "app.admin.username=admin",
-        // bcrypt hash of "test-password-123" -- test fixture only, not a real secret.
         "app.admin.password-hash=$2a$10$1lBUFJewmbH3jPlhO7yFEuCRUTSGxf26k7CByJ4HqBvVA2GVdb/xu"
 })
 @AutoConfigureMockMvc
@@ -80,13 +67,6 @@ class AdminSecurityIntegrationTest {
         }
     }
 
-    /**
-     * Regression test: curl (and every other manual check in this test
-     * class) skips the browser's CORS preflight entirely, so a rule that
-     * blocks OPTIONS requests looks fine from curl and from every other
-     * test here while silently breaking every real cross-origin call in an
-     * actual browser. Caught by hand during Fase 3a browser verification.
-     */
     @Test
     void corsPreflight_isAllowed_forAProtectedAdminEndpoint() throws Exception {
         mockMvc.perform(options("/api/admin/business-config")
@@ -155,12 +135,6 @@ class AdminSecurityIntegrationTest {
                 .andExpect(jsonPath("$.message").value("Usuario o contraseña incorrectos"));
     }
 
-    /**
-     * The 3a guard was only ever exercised against /api/admin/business-config
-     * -- confirming it also covers the new /api/admin/categories endpoints
-     * (every verb) is exactly the kind of thing that's easy to assume and
-     * not actually verify.
-     */
     @Test
     void everyAdminCategoryEndpoint_returns401WithoutAToken() throws Exception {
         String validCategoryBody = """
@@ -201,11 +175,6 @@ class AdminSecurityIntegrationTest {
         mockMvc.perform(delete("/api/admin/products/1")).andExpect(status().isUnauthorized());
     }
 
-    /**
-     * The real case, not the empty one: a category that actually has a
-     * product assigned. Confirms both halves -- the conflict is reported,
-     * AND the product survives the rejected delete untouched.
-     */
     @Test
     void deleteCategory_returns409AndLeavesTheProductIntact_whenCategoryHasAProduct() throws Exception {
         Category category = categoryRepository.save(Category.builder()
@@ -253,14 +222,6 @@ class AdminSecurityIntegrationTest {
         assertThat(categoryRepository.findById(category.getId())).isEmpty();
     }
 
-    /**
-     * This suite runs against the real dev database (no @Transactional
-     * rollback, no isolated schema), so other categories always exist
-     * alongside the three created here. The request therefore carries the
-     * COMPLETE current id set -- exactly what a real admin client must send
-     * -- with the three new ones placed first, and only their relative
-     * order is asserted.
-     */
     @Test
     void reorderCategories_reassignsDisplayOrderToMatchTheRequestedSequence() throws Exception {
         Category first = categoryRepository.save(Category.builder().name("Reorder A").displayOrder(1000).active(true).build());

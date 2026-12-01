@@ -23,28 +23,6 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/**
- * Cloudflare Access as a second gate for the admin API, on top of our own
- * admin login.
- *
- * The panel lives on its own host behind Access. Access authenticates the
- * person at the edge and adds a signed JWT in the Cf-Access-Jwt-Assertion
- * header to every request that reaches the origin through that host; the
- * panel's /api calls go through the same host (a Vercel rewrite) so they
- * carry it too. Here that token is checked again against the team's JWKS,
- * issuer and the application's audience: a request that reaches the API
- * without passing Access -- straight to the API host, or from anywhere
- * else -- has no valid token.
- *
- * Only /api/admin/** is checked, login included, so the admin login can't be
- * brute-forced from outside the panel. The public catalog is untouched.
- *
- * Three modes (app.access.mode): off for local dev; report checks and logs
- * without blocking, to confirm the token really arrives before relying on it;
- * enforce answers 403 when it's missing or invalid. The header is read on its
- * own, never the CF_Authorization cookie: a cookie would ride along on a
- * cross-site request, this header doesn't.
- */
 @Slf4j
 @Component
 public class AccessJwtFilter extends OncePerRequestFilter {
@@ -73,8 +51,6 @@ public class AccessJwtFilter extends OncePerRequestFilter {
         if ("off".equalsIgnoreCase(mode.trim())) {
             return null;
         }
-        // Turning the check on without saying which team and app it is for
-        // must fail at startup, not accept tokens from any Access application.
         if (teamDomain.isBlank() || audience.isBlank()) {
             throw new IllegalStateException(
                     "app.access.mode=" + mode + " needs ACCESS_TEAM_DOMAIN and ACCESS_AUDIENCE");
@@ -89,7 +65,6 @@ public class AccessJwtFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        // Preflights never carry the token (see SecurityConfig).
         return mode == Mode.OFF
                 || HttpMethod.OPTIONS.matches(request.getMethod())
                 || !request.getRequestURI().startsWith("/api/admin");
@@ -120,7 +95,6 @@ public class AccessJwtFilter extends OncePerRequestFilter {
         response.getWriter().write("{\"message\":\"Acceso denegado\"}");
     }
 
-    /** Null when the token is valid; otherwise a short reason for the log. */
     private String problemWith(String token) {
         if (token == null || token.isBlank()) {
             return "missing";

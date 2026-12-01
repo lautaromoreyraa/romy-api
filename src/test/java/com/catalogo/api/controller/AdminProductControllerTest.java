@@ -26,11 +26,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * addFilters = false: controller/validation/GlobalExceptionHandler wiring
- * only -- the real security filter chain (401s, the CORS preflight) is
- * covered by the *IntegrationTest classes.
- */
 @WebMvcTest(AdminProductController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminProductControllerTest {
@@ -82,11 +77,6 @@ class AdminProductControllerTest {
                 .andExpect(jsonPath("$.variants[0].name").value("Extra queso"));
     }
 
-    /**
-     * Variants are optional now: an empty array (or the key absent
-     * entirely) must succeed, not 400 -- the opposite of the old
-     * @NotEmpty-backed invariant from Fase 3c.
-     */
     @Test
     void createProduct_returns201_whenVariantsArrayIsEmpty() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
@@ -145,13 +135,6 @@ class AdminProductControllerTest {
                 .andExpect(jsonPath("$.fieldErrors.price").exists());
     }
 
-    /**
-     * Not in the original plan -- found by hand while manually verifying
-     * the InvalidReferenceException case: a stray malformed byte in a
-     * request body threw HttpMessageNotReadableException, which fell
-     * through to the generic Exception handler and returned 500 instead of
-     * 400. See GlobalExceptionHandler.handleUnreadableBody.
-     */
     @Test
     void createProduct_returns400NotServerError_whenRequestBodyIsMalformedJson() throws Exception {
         mockMvc.perform(post("/api/admin/products")
