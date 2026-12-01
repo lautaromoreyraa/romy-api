@@ -1,0 +1,14 @@
+# Production profile (Railway or any other host).
+# Every value comes from environment variables -- nothing is hardcoded here
+# and nothing business-specific ever belongs in this file.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: false
+
+logging:
+  level:
+    org.hibernate.SQL: warn

@@ -1,0 +1,80 @@
+server:
+  # Railway (and most PaaS) inject PORT at runtime; default keeps local dev on 8080.
+  port: ${PORT:8080}
+  # Cada redeploy manda SIGTERM: se terminan los requests en curso antes de
+  # cerrar. Es el default desde Boot 3.4; queda escrito para no depender de eso.
+  shutdown: graceful
+
+spring:
+  application:
+    name: catalogo-api
+  profiles:
+    active: dev
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    hikari:
+      # Techo del perfil bajo; en Railway lo fija el perfil de recursos con
+      # SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE. La MySQL de demos atiende a
+      # cinco APIs y cada conexión ociosa cuenta contra su max_connections: por
+      # eso el mínimo es 1 y no igual al máximo.
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: ${DB_POOL_MIN:1}
+      # Si la base no responde, fallar en 10 s y no colgar el request 30.
+      connection-timeout: 10000
+      # Menor que el wait_timeout de MySQL: Hikari recicla la conexión antes
+      # de que el servidor la corte por su cuenta.
+      max-lifetime: 1800000
+      idle-timeout: 600000
+      keepalive-time: 300000
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway es el único dueño del esquema: Hibernate no crea, no borra ni
+      # valida tablas. Lo que no coincida lo atrapan los tests de integración.
+      ddl-auto: none
+    properties:
+      hibernate:
+        format_sql: true
+        # UTC en los dos lados: el contenedor de la base arranca con
+        # --default-time-zone=+00:00 y DATETIME no guarda zona.
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    # false: la MySQL de Railway es compartida. Si la URL apuntara por error a
+    # la base de otra API, con true Flyway la marcaría como migrada y seguiría
+    # de largo; con false se niega a tocar un esquema que no reconoce.
+    baseline-on-migrate: false
+
+# Requiere spring-boot-starter-actuator y /actuator/health abierto en la
+# configuración de seguridad. Sin detalles: UP o DOWN y nada de la base. Con
+# probes, la readiness pasa a OUT_OF_SERVICE durante el apagado gradual.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+# Allowed CORS origins for the frontend, comma-separated.
+# Set via APP_CORS_ALLOWED_ORIGINS in each environment (see application-dev.yml / application-prod.yml).
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  jwt:
+    # No default, in ANY profile, on purpose: a hardcoded fallback secret is
+    # exactly the kind of thing that ends up committed and then signs valid
+    # tokens on every deployment that forgets to override it. If this isn't
+    # set, the app must fail to start, not run with a known secret.
+    secret: ${JWT_SECRET}
+    expiration-hours: ${JWT_EXPIRATION_HOURS:8}
+  admin:
+    # Same reasoning: no default username/password-hash. One admin per
+    # deployment, configured entirely outside the code.
+    username: ${ADMIN_USERNAME}
+    password-hash: ${ADMIN_PASSWORD_HASH}

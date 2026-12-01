@@ -1,0 +1,19 @@
+package com.catalogo.api.mapper.businessConfig.impl;
+
+import com.catalogo.api.dto.response.BusinessConfigResponse;
+import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.mapper.businessConfig.BusinessConfigMapper;
+import org.springframework.stereotype.Component;
+
+@Component
+public class BusinessConfigMapperImpl implements BusinessConfigMapper {
+
+    @Override
+    public BusinessConfigResponse toResponse(BusinessConfig config) {
+        return new BusinessConfigResponse(
+                config.getName(),
+                config.getLogoUrl(),
+                config.getWhatsappNumber(),
+                config.getCurrency());
+    }
+}

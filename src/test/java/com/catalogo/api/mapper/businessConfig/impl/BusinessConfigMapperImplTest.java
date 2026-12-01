@@ -1,0 +1,31 @@
+package com.catalogo.api.mapper.businessConfig.impl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.catalogo.api.dto.response.BusinessConfigResponse;
+import com.catalogo.api.entity.BusinessConfig;
+import org.junit.jupiter.api.Test;
+
+class BusinessConfigMapperImplTest {
+
+    private final BusinessConfigMapperImpl mapper = new BusinessConfigMapperImpl();
+
+    @Test
+    void toResponse_copiesEveryField() {
+        BusinessConfig config = BusinessConfig.builder()
+                .id(1L)
+                .name("Tano")
+                .logoUrl("https://res.cloudinary.com/demo/tano-logo.png")
+                .whatsappNumber("5493624123456")
+                .currency("ARS")
+                .build();
+
+        BusinessConfigResponse response = mapper.toResponse(config);
+
+        assertThat(response).isEqualTo(new BusinessConfigResponse(
+                "Tano",
+                "https://res.cloudinary.com/demo/tano-logo.png",
+                "5493624123456",
+                "ARS"));
+    }
+}

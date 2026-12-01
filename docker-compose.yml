@@ -1,0 +1,41 @@
+# Sólo la base de desarrollo. Producción usa la MySQL gestionada de Railway.
+#
+#   docker compose up -d
+#
+# Las credenciales son de una base descartable y coinciden con
+# application-dev.yml; no protegen nada que no sea esta máquina.
+services:
+  mysql:
+    # La misma serie que la MySQL de Railway, donde corre producción.
+    image: mysql:9
+    container_name: catalogo-api-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: catalogo_dev
+      MYSQL_USER: catalogo
+      MYSQL_PASSWORD: catalogo
+      MYSQL_ROOT_PASSWORD: root
+      TZ: UTC
+    command:
+      # utf8mb4 y UTC explícitos: la app guarda en UTC y DATETIME no guarda zona.
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+    ports:
+      # Sólo desde esta máquina: Podman publica en todas las interfaces y esta
+      # base, con root/root, quedaría a la vista de cualquiera en la red.
+      - "127.0.0.1:3306:3306"
+    # Por TCP (127.0.0.1) y no por socket: durante la inicialización MySQL
+    # levanta un servidor temporal sólo con socket, y un ping a "localhost" lo
+    # da por sano antes de tiempo y Flyway se conecta a una base a medio armar.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    volumes:
+      - catalogo_mysql_data:/var/lib/mysql
+
+volumes:
+  catalogo_mysql_data:
