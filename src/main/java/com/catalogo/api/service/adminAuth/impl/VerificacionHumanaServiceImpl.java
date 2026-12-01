@@ -1,0 +1,57 @@
+package com.catalogo.api.service.adminAuth.impl;
+
+import com.catalogo.api.exception.VerificacionHumanaException;
+import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.util.TurnstileUtil;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+@Slf4j
+@Service
+public class VerificacionHumanaServiceImpl implements VerificacionHumanaService {
+
+    private static final URI SITEVERIFY = URI.create("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(5);
+
+    private final String secreto;
+    private final HttpClient cliente = HttpClient.newBuilder().connectTimeout(TIEMPO_MAXIMO).build();
+
+    public VerificacionHumanaServiceImpl(@Value("${app.turnstile.secret}") String secreto) {
+        this.secreto = secreto;
+    }
+
+    @Override
+    public void verificar(String token, String ip) {
+        String formulario = campo("secret", secreto) + "&" + campo("response", token) + "&" + campo("remoteip", ip);
+        HttpRequest pedido = HttpRequest.newBuilder(SITEVERIFY)
+                .timeout(TIEMPO_MAXIMO)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(formulario))
+                .build();
+        String cuerpo;
+        try {
+            cuerpo = cliente.send(pedido, HttpResponse.BodyHandlers.ofString()).body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new VerificacionHumanaException(e);
+        } catch (Exception e) {
+            log.warn("No se pudo consultar a Turnstile: {}", e.toString());
+            throw new VerificacionHumanaException(e);
+        }
+        if (!TurnstileUtil.aprobado(cuerpo)) {
+            throw new VerificacionHumanaException();
+        }
+    }
+
+    private static String campo(String nombre, String valor) {
+        return nombre + "=" + URLEncoder.encode(valor == null ? "" : valor, StandardCharsets.UTF_8);
+    }
+}
