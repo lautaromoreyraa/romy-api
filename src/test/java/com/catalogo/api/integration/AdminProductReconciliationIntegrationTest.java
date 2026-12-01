@@ -20,7 +20,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import com.catalogo.api.fixture.FixtureDeMysql;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -32,6 +34,7 @@ import org.springframework.test.web.servlet.MvcResult;
  * Mockito test could still be wrong if the real JPA/Hibernate wiring
  * behaved differently than the mock assumed.
  */
+@Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
         "app.jwt.secret=integration-test-secret-key-at-least-32-bytes-long",
         "app.jwt.expiration-hours=8",

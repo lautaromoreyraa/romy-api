@@ -24,7 +24,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import com.catalogo.api.fixture.FixtureDeMysql;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -41,6 +43,7 @@ import org.springframework.test.web.servlet.MvcResult;
  *  - bad credentials at login produce the same 401 shape, with no hint of
  *    which field (username vs password) was wrong
  */
+@Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
         "app.jwt.secret=integration-test-secret-key-at-least-32-bytes-long",
         "app.jwt.expiration-hours=8",
