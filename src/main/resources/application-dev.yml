@@ -9,3 +9,7 @@ spring:
 logging:
   level:
     org.hibernate.SQL: debug
+
+app:
+  turnstile:
+    secret: 1x0000000000000000000000000000000AA

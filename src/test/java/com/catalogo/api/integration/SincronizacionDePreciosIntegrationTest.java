@@ -13,6 +13,7 @@ import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.fixture.FixtureDeMysql;
+import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.precio.DescargaDePlanillaService;
@@ -27,6 +28,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
@@ -47,6 +49,9 @@ class SincronizacionDePreciosIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private VerificacionHumanaService verificacionHumana;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -182,7 +187,7 @@ class SincronizacionDePreciosIntegrationTest {
         MvcResult login = mockMvc.perform(post("/api/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"admin","password":"test-password-123"}"""))
+                                {"username":"admin","password":"test-password-123","turnstileToken":"turnstile-token"}"""))
                 .andExpect(status().isOk())
                 .andReturn();
 

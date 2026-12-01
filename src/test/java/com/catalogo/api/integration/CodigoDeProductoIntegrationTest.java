@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.fixture.FixtureDeMysql;
+import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
 import java.math.BigDecimal;
@@ -29,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -48,6 +50,9 @@ class CodigoDeProductoIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private VerificacionHumanaService verificacionHumana;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -298,7 +303,7 @@ class CodigoDeProductoIntegrationTest {
         MvcResult login = mockMvc.perform(post("/api/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"admin","password":"test-password-123"}"""))
+                                {"username":"admin","password":"test-password-123","turnstileToken":"turnstile-token"}"""))
                 .andExpect(status().isOk())
                 .andReturn();
 
