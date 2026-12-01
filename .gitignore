@@ -52,3 +52,10 @@ AGENTS.md
 node_modules/
 
 .jqwik-database
+
+*.xls
+*.xlsx
+*.xlsm
+*.ods
+*.csv
+!src/test/resources/**
