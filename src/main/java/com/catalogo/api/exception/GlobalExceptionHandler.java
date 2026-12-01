@@ -28,6 +28,18 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(HttpStatus.UNAUTHORIZED.value(), "Unauthorized", ex.getMessage()));
     }
 
+    @ExceptionHandler(DemasiadosIntentosException.class)
+    public ResponseEntity<ErrorResponse> handleDemasiadosIntentos(DemasiadosIntentosException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS.value(), "Too Many Requests", ex.getMessage()));
+    }
+
+    @ExceptionHandler(VerificacionHumanaException.class)
+    public ResponseEntity<ErrorResponse> handleVerificacionHumana(VerificacionHumanaException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ErrorResponse.of(HttpStatus.FORBIDDEN.value(), "Forbidden", ex.getMessage()));
+    }
+
     @ExceptionHandler(InvalidReferenceException.class)
     public ResponseEntity<ErrorResponse> handleInvalidReference(InvalidReferenceException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

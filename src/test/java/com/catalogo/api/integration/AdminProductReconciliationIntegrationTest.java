@@ -21,9 +21,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import com.catalogo.api.fixture.FixtureDeMysql;
+import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -39,6 +41,9 @@ class AdminProductReconciliationIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private VerificacionHumanaService verificacionHumana;
 
     @Autowired
     private CategoryRepository categoryRepository;
@@ -211,7 +216,7 @@ class AdminProductReconciliationIntegrationTest {
         MvcResult loginResult = mockMvc.perform(post("/api/admin/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username":"admin","password":"test-password-123"}"""))
+                                {"username":"admin","password":"test-password-123","turnstileToken":"turnstile-token"}"""))
                 .andExpect(status().isOk())
                 .andReturn();
 

@@ -47,6 +47,7 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-hours: ${JWT_EXPIRATION_HOURS:8}
+    dias-al-recordar: ${JWT_DIAS_AL_RECORDAR:30}
   access:
     mode: ${ACCESS_JWT_MODE:off}
     team-domain: ${ACCESS_TEAM_DOMAIN:}
@@ -54,6 +55,11 @@ app:
   precios:
     url: ${PRECIOS_PLANILLA_URL:}
     vigencia: ${PRECIOS_PLANILLA_VIGENCIA:5m}
+  login:
+    intentos-maximos: ${LOGIN_INTENTOS_MAXIMOS:5}
+    bloqueo: ${LOGIN_BLOQUEO:15m}
+  turnstile:
+    secret: ${TURNSTILE_SECRET_KEY}
   admin:
     username: ${ADMIN_USERNAME}
     password-hash: ${ADMIN_PASSWORD_HASH}

@@ -17,18 +17,21 @@ public class JwtServiceImpl implements JwtService {
 
     private final SecretKey signingKey;
     private final Duration expiration;
+    private final Duration expiracionAlRecordar;
 
     public JwtServiceImpl(
             @Value("${app.jwt.secret}") String secret,
-            @Value("${app.jwt.expiration-hours}") long expirationHours) {
+            @Value("${app.jwt.expiration-hours}") long expirationHours,
+            @Value("${app.jwt.dias-al-recordar}") long diasAlRecordar) {
         this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expiration = Duration.ofHours(expirationHours);
+        this.expiracionAlRecordar = Duration.ofDays(diasAlRecordar);
     }
 
     @Override
-    public IssuedToken issueToken(String username) {
+    public IssuedToken issueToken(String username, boolean recordar) {
         Instant now = Instant.now();
-        Instant expiresAt = now.plus(expiration);
+        Instant expiresAt = now.plus(recordar ? expiracionAlRecordar : expiration);
 
         String token = Jwts.builder()
                 .subject(username)
