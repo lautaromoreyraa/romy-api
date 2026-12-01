@@ -73,6 +73,14 @@ app:
     # set, the app must fail to start, not run with a known secret.
     secret: ${JWT_SECRET}
     expiration-hours: ${JWT_EXPIRATION_HOURS:8}
+  access:
+    # Cloudflare Access in front of the admin panel (see AccessJwtFilter).
+    # off: not checked (local dev). report: checked and logged, never blocks
+    # -- used to confirm the token really arrives before turning it on.
+    # enforce: /api/admin/** without a valid Access token gets a 403.
+    mode: ${ACCESS_JWT_MODE:off}
+    team-domain: ${ACCESS_TEAM_DOMAIN:}
+    audience: ${ACCESS_AUDIENCE:}
   admin:
     # Same reasoning: no default username/password-hash. One admin per
     # deployment, configured entirely outside the code.

@@ -44,6 +44,13 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- Nimbus JWT decoder for the Cloudflare Access token (AccessJwtFilter):
+		     validates the RS256 signature against Access's JWKS, which jjwt
+		     (used for our own HS256 admin token) doesn't fetch on its own. -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-oauth2-jose</artifactId>
+		</dependency>
 
 		<dependency>
 			<groupId>io.jsonwebtoken</groupId>

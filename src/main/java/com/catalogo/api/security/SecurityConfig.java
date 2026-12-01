@@ -34,6 +34,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final AccessJwtFilter accessJwtFilter;
     private final AdminAuthenticationEntryPoint authenticationEntryPoint;
 
     @Bean
@@ -62,7 +63,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/login").permitAll()
                         .requestMatchers("/api/admin/**").authenticated()
                         .anyRequest().denyAll())
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // Access goes first: without a valid Access token there's no
+                // point in looking at our own admin token (see AccessJwtFilter).
+                .addFilterBefore(accessJwtFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
