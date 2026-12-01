@@ -47,3 +47,8 @@ CLAUDE.md
 CLAUDE.local.md
 AGENTS.md
 .cursorrules
+
+# SDK de Railway para evaluar .railway/railway.ts
+node_modules/
+
+.jqwik-database

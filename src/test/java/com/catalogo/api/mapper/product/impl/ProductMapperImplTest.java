@@ -2,12 +2,15 @@ package com.catalogo.api.mapper.product.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.catalogo.api.dto.request.ProductRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.entity.Category;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +32,6 @@ class ProductMapperImplTest {
         assertThat(response.price()).isEqualByComparingTo("8000.00");
         assertThat(response.variants()).hasSize(1);
         assertThat(response.variants().get(0).name()).isEqualTo("Extra queso");
-        // Mapping must never touch the managed collection itself.
         assertThat(product.getVariants()).hasSize(2);
     }
 
@@ -45,5 +47,43 @@ class ProductMapperImplTest {
         assertThat(response.price()).isEqualByComparingTo("8000.00");
         assertThat(response.variants()).hasSize(2);
         assertThat(response.variants()).extracting(v -> v.name()).containsExactlyInAnyOrder("Extra queso", "Discontinuada");
+    }
+
+    @Test
+    void toResponseExponeElCodigoDelProducto() {
+        Product product = Product.builder().id(10L).code("PIZ-01").category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
+
+        assertThat(mapper.toResponse(product).code()).isEqualTo("PIZ-01");
+    }
+
+    @Test
+    void toAdminResponseExponeElCodigoDelProducto() {
+        Product product = Product.builder().id(10L).code("PIZ-01").category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
+
+        assertThat(mapper.toAdminResponse(product).code()).isEqualTo("PIZ-01");
+    }
+
+    @Test
+    void unProductoSinCodigoSeExponeConCodigoNull() {
+        Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
+
+        assertThat(mapper.toResponse(product).code()).isNull();
+        assertThat(mapper.toAdminResponse(product).code()).isNull();
+    }
+
+    @Test
+    void elCodigoVaInmediatamenteDespuesDelIdEnLasDosRespuestas() {
+        assertThat(Arrays.stream(ProductResponse.class.getRecordComponents()).map(RecordComponent::getName).limit(2))
+                .containsExactly("id", "code");
+        assertThat(Arrays.stream(AdminProductResponse.class.getRecordComponents()).map(RecordComponent::getName).limit(2))
+                .containsExactly("id", "code");
+        assertThat(ProductResponse.class.getRecordComponents()[1].getType()).isEqualTo(String.class);
+        assertThat(AdminProductResponse.class.getRecordComponents()[1].getType()).isEqualTo(String.class);
+    }
+
+    @Test
+    void elCodigoEsElPrimerCampoDelPedido() {
+        assertThat(ProductRequest.class.getRecordComponents()[0].getName()).isEqualTo("code");
+        assertThat(ProductRequest.class.getRecordComponents()[0].getType()).isEqualTo(String.class);
     }
 }

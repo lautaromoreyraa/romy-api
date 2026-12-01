@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 class JwtServiceImplTest {
 
-    // >= 32 bytes so HS256 (Keys.hmacShaKeyFor) doesn't reject it as too weak.
     private static final String SECRET_A = "test-secret-key-at-least-32-bytes-long-aaaa";
     private static final String SECRET_B = "a-completely-different-test-secret-bbbbbbbb";
 
@@ -26,7 +25,6 @@ class JwtServiceImplTest {
 
     @Test
     void validateAndGetSubject_throwsJwtException_whenTokenIsExpired() {
-        // 0-hour expiration: by the time validateAndGetSubject runs, exp <= now.
         JwtServiceImpl shortLivedJwtService = new JwtServiceImpl(SECRET_A, 0);
         String expiredToken = shortLivedJwtService.issueToken("admin").token();
 

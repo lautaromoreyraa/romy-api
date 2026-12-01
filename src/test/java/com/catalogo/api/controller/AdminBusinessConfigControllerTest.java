@@ -17,12 +17,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * addFilters = false -- see AdminAuthControllerTest for why. This class is
- * specifically about proving the validation rules from
- * BusinessConfigUpdateRequest actually reject malformed data before it
- * would reach the service/database.
- */
 @WebMvcTest(AdminBusinessConfigController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminBusinessConfigControllerTest {
@@ -33,7 +27,6 @@ class AdminBusinessConfigControllerTest {
     @MockitoBean
     private BusinessConfigService businessConfigService;
 
-    // See AdminAuthControllerTest for why this needs mocking even with addFilters = false.
     @MockitoBean
     private JwtService jwtService;
 

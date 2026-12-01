@@ -3,7 +3,7 @@ package com.catalogo.api.mapper.businessConfig.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.dto.response.BusinessConfigResponse;
-import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.domain.BusinessConfig;
 import org.junit.jupiter.api.Test;
 
 class BusinessConfigMapperImplTest {

@@ -1,4 +1,4 @@
-package com.catalogo.api.entity;
+package com.catalogo.api.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,13 +16,13 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
-@Table(name = "category")
+@Table(name = "business_config")
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class Category {
+public class BusinessConfig {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -31,11 +31,14 @@ public class Category {
     @Column(nullable = false, length = 120)
     private String name;
 
-    @Column(name = "display_order", nullable = false)
-    private Integer displayOrder;
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
 
-    @Column(nullable = false)
-    private boolean active;
+    @Column(name = "whatsapp_number", nullable = false, length = 20)
+    private String whatsappNumber;
+
+    @Column(nullable = false, length = 3)
+    private String currency;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

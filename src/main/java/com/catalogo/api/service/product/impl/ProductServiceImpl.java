@@ -4,14 +4,16 @@ import com.catalogo.api.dto.request.ProductRequest;
 import com.catalogo.api.dto.request.ProductVariantRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.entity.Category;
-import com.catalogo.api.entity.Product;
-import com.catalogo.api.entity.ProductVariant;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.product.ProductMapper;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import com.catalogo.api.service.product.ProductService;
 import java.util.List;
 import java.util.Map;
@@ -29,13 +31,12 @@ public class ProductServiceImpl implements ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
+    private final SincronizacionDePreciosService sincronizacionDePreciosService;
 
     @Override
     @Transactional(readOnly = true)
     public List<ProductResponse> getProducts(Long categoryId) {
-        // Unlike the old variant-is-the-price model, a product with zero
-        // (or zero active) variants is still fully sellable at its own
-        // base price -- active is the only visibility gate now.
+        sincronizacionDePreciosService.sincronizarSiVencio();
         return productRepository.findActiveWithVariants(categoryId).stream()
                 .map(productMapper::toResponse)
                 .toList();
@@ -44,6 +45,7 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional(readOnly = true)
     public ProductResponse getProduct(Long id) {
+        sincronizacionDePreciosService.sincronizarSiVencio();
         Product product = productRepository.findActiveByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
@@ -61,11 +63,14 @@ public class ProductServiceImpl implements ProductService {
     @Override
     @Transactional
     public AdminProductResponse createProduct(ProductRequest request) {
+        String code = normalizarCodigo(request.code());
+        exigirCodigoLibre(code, null);
         Category category = requireCategory(request.categoryId());
 
         int nextOrder = productRepository.findMaxDisplayOrderByCategoryId(category.getId()) + 1;
 
         Product product = Product.builder()
+                .code(code)
                 .category(category)
                 .name(request.name())
                 .description(request.description())
@@ -75,9 +80,6 @@ public class ProductServiceImpl implements ProductService {
                 .displayOrder(nextOrder)
                 .build();
 
-        // All-new variants: every element in the request has id == null, so
-        // reconcileVariants' "update" branch never runs here -- it's exactly
-        // the "add" path, N times, against an empty starting collection.
         reconcileVariants(product, request.variants());
 
         return productMapper.toAdminResponse(productRepository.save(product));
@@ -89,15 +91,11 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
+        String code = normalizarCodigo(request.code());
+        exigirCodigoLibre(code, product.getId());
         Category category = requireCategory(request.categoryId());
 
-        // displayOrder is deliberately left untouched here -- it's only
-        // ever assigned on create (see above). Known edge case: moving a
-        // product to a different category via this same update keeps its
-        // old numeric order, which may not make sense relative to the new
-        // category's products (no collision risk, just a cosmetic ordering
-        // quirk) -- acceptable since a reorder-products flow wasn't asked
-        // for; revisit if that changes.
+        product.setCode(code);
         product.setCategory(category);
         product.setName(request.name());
         product.setDescription(request.description());
@@ -115,28 +113,27 @@ public class ProductServiceImpl implements ProductService {
     public void deleteProduct(Long id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
-        // No pre-check needed here the way category delete needs one:
-        // product_variant's FK is ON DELETE CASCADE (see V4 migration), and
-        // a product has no other children.
         productRepository.delete(product);
     }
 
-    /**
-     * The delicate part of this phase: reconciles product.getVariants()
-     * (the managed, persistent collection) against the incoming request
-     * list, in place, so that:
-     * - a request line WITH an id matching an existing variant updates that
-     *   row's fields directly -- the row, and its id, are never touched by
-     *   delete+recreate. This matters the day something else references a
-     *   variant by id.
-     * - a request line WITHOUT an id (null) becomes a brand new variant.
-     * - an existing variant whose id is absent from the whole request list
-     *   is removed from the collection; Product.variants' orphanRemoval
-     *   deletes it from the database on flush.
-     * All three can happen in the same call, which is the realistic case
-     * (a bookstore product's variants rarely change by exactly one row at
-     * a time).
-     */
+    private static String normalizarCodigo(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        return code.strip();
+    }
+
+    private void exigirCodigoLibre(String code, Long productoActual) {
+        if (code == null) {
+            return;
+        }
+        productRepository.findByCodeIgnoreCase(code)
+                .filter(otro -> !otro.getId().equals(productoActual))
+                .ifPresent(otro -> {
+                    throw new ConflictException("El código " + code + " ya lo tiene otro producto");
+                });
+    }
+
     private void reconcileVariants(Product product, List<ProductVariantRequest> variantRequests) {
         Map<Long, ProductVariant> existingById = product.getVariants().stream()
                 .filter(variant -> variant.getId() != null)
@@ -147,7 +144,6 @@ public class ProductServiceImpl implements ProductService {
                 .filter(variantId -> variantId != null)
                 .collect(Collectors.toSet());
 
-        // Delete first: anything persisted that the payload didn't mention.
         product.getVariants().removeIf(
                 variant -> variant.getId() != null && !incomingIds.contains(variant.getId()));
 
@@ -164,10 +160,6 @@ public class ProductServiceImpl implements ProductService {
 
             ProductVariant existing = existingById.get(variantRequest.id());
             if (existing == null) {
-                // Either a bogus id, or one that belongs to a different
-                // product -- existingById only contains this product's
-                // variants, so either way it's not something we should
-                // silently attach.
                 throw new InvalidReferenceException(
                         "Variant " + variantRequest.id() + " does not belong to this product");
             }
