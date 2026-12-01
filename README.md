@@ -10,7 +10,7 @@ La plantilla no sabe de ningún rubro. Lo propio de cada negocio (nombre, logo, 
 |---|---|
 | Lenguaje y framework | Java 21, Spring Boot 4.1, Maven Wrapper |
 | Base | MySQL 9; Flyway es el único dueño del esquema (`ddl-auto: none`) |
-| Seguridad | JWT propio (HS256) para el panel; Cloudflare Access opcional como segunda puerta |
+| Seguridad | JWT propio (HS256) para el panel, Cloudflare Turnstile y límite de intentos en el login; Cloudflare Access opcional |
 | Tests | JUnit 5, Mockito, Testcontainers (MySQL 9), ArchUnit |
 | Despliegue | Imagen de dos etapas (`Dockerfile`), Railway con `.railway/railway.ts` |
 
@@ -119,7 +119,7 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 
 **Reconciliación de variantes.** `PUT /api/admin/products/{id}` recibe la lista completa deseada: una variante con `id` existente se actualiza en el lugar, una con `id: null` se crea y una que estaba en la base pero no vino se borra.
 
-**Autenticación.** Un único administrador por despliegue, sin tabla de usuarios: `ADMIN_USERNAME` y `ADMIN_PASSWORD_HASH` (bcrypt). El token viaja en un header y no en una cookie, porque frontend y API viven en orígenes distintos. Credenciales inválidas y token faltante dan el mismo 401.
+**Autenticación.** Un único administrador por despliegue, sin tabla de usuarios: `ADMIN_USERNAME` y `ADMIN_PASSWORD_HASH` (bcrypt). El token viaja en un header y no en una cookie, porque frontend y API viven en orígenes distintos. Credenciales inválidas y token faltante dan el mismo 401. El login, en este orden: `LimiteDeIntentosService` rechaza con 429 una IP con demasiados fallos recientes (la IP sale de `CF-Connecting-IP`, porque la API sólo se publica detrás de Cloudflare); `VerificacionHumanaService` valida el token de Turnstile contra Cloudflare y rechaza con 403; recién ahí se compara la clave. Con `recordar: true` el token dura días en vez de horas, para la opción «Recordar este dispositivo» del panel.
 
 ## Configuración
 
@@ -134,6 +134,9 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `APP_CORS_ALLOWED_ORIGINS` | orígenes del frontend, separados por coma |
 | `JWT_SECRET` | firma del token del panel. **Obligatoria** |
 | `JWT_EXPIRATION_HOURS` | vencimiento del token; default 8 |
+| `JWT_DIAS_AL_RECORDAR` | vencimiento del token con «Recordar este dispositivo»; default 30 |
+| `TURNSTILE_SECRET_KEY` | clave secreta del widget de Turnstile. **Obligatoria**; en `dev` va la de prueba de Cloudflare, que siempre aprueba |
+| `LOGIN_INTENTOS_MAXIMOS`, `LOGIN_BLOQUEO` | fallos de clave por IP antes del bloqueo y cuánto dura |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | credenciales del panel. **Obligatorias** |
 | `ACCESS_JWT_MODE` | `off` (default), `report` o `enforce` |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | equipo y aplicación de Cloudflare Access |
