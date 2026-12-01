@@ -10,10 +10,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Everything under /api/admin/** requires a valid JWT -- enforced by
- * SecurityConfig's URL pattern matching, not by anything in this class.
- */
 @RestController
 @RequestMapping("/api/admin/business-config")
 @RequiredArgsConstructor

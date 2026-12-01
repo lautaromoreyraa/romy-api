@@ -18,11 +18,6 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * addFilters = false: this test is about the controller + validation +
- * GlobalExceptionHandler wiring, not the real security filter chain --
- * that's covered separately by AdminSecurityIntegrationTest.
- */
 @WebMvcTest(AdminAuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminAuthControllerTest {
@@ -33,9 +28,6 @@ class AdminAuthControllerTest {
     @MockitoBean
     private AdminAuthService adminAuthService;
 
-    // JwtAuthenticationFilter is still a registered Filter bean even with
-    // addFilters = false (that flag only skips running it, not creating
-    // it), and it depends on JwtService.
     @MockitoBean
     private JwtService jwtService;
 

@@ -12,14 +12,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
-/**
- * Without this, a missing/invalid token on /api/admin/** would get Spring
- * Security's default 401 (an empty body or its own error page) instead of
- * this app's standard ErrorResponse shape. This runs at the filter level,
- * before any controller/RestControllerAdvice sees the request, so it has to
- * write the JSON itself rather than throwing and letting
- * GlobalExceptionHandler handle it.
- */
 @Component
 @RequiredArgsConstructor
 public class AdminAuthenticationEntryPoint implements AuthenticationEntryPoint {
@@ -37,12 +29,6 @@ public class AdminAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 "Unauthorized",
                 "Falta autenticación o el token no es válido");
 
-        // response.getWriter() would use the servlet container's default
-        // charset (ISO-8859-1, per spec) unless setCharacterEncoding is
-        // called first -- writing UTF-8 bytes directly to the output
-        // stream sidesteps that footgun entirely instead of relying on
-        // remembering the extra call. (ObjectMapper always encodes JSON as
-        // UTF-8 via writeValueAsBytes.)
         response.getOutputStream().write(objectMapper.writeValueAsBytes(body));
     }
 }

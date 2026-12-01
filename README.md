@@ -1,177 +1,198 @@
-# catalogo-api
+# romy-api
 
-Backend de una plantilla reusable de catálogo online con pedidos por WhatsApp. Sin pasarela de pagos: el cliente arma su pedido y lo envía por WhatsApp; el cobro lo gestiona el dueño del negocio por fuera de la app.
+API del catálogo de precios de **Librería y Mercería Romy** (Resistencia, desde 2003). El cliente entra desde la descripción del WhatsApp Business de Romy, consulta precios y manda una lista por WhatsApp. Los precios salen de una planilla de Google que Romy actualiza; productos, fotos y categorías se cargan en el panel.
 
-Este repo es agnóstico del rubro: todo lo específico de un negocio (nombre, logo, WhatsApp, colores, catálogo) vive en la base de datos, nunca en el código. Ver [catalogo-frontend](../catalogo-frontend) para el cliente web.
+Es un clon de [catalogo-api](https://github.com/lautaromoreyraa/catalogo-api) y comparte su historia: todo lo que sigue describe la plantilla, que este repo usa sin cambios de código. Lo propio de Romy es el nombre del servicio, la base local (`romy_dev` en el puerto 3308) y los datos de ejemplo de `dev-seed.sql`, con los mismos códigos que la planilla modelo. Su cliente es [romy-frontend](https://github.com/lautaromoreyraa/romy-frontend).
 
 ## Stack
 
-- Java 21, Spring Boot 3.5, Maven (con Maven Wrapper, no hace falta tener Maven instalado)
-- MySQL + Flyway (el esquema lo maneja Flyway; Hibernate solo valida, `ddl-auto: validate`)
-- Bean Validation, `@RestControllerAdvice` para errores centralizados
-- JUnit 5 + Mockito para tests
-
-## Levantar en local
-
-Requisitos: Java 21 y Docker.
-
-```bash
-# 1. Base de datos local
-docker compose up -d
-
-# 2. Secretos de auth (obligatorios en TODO profile, sin default hardcodeado)
-cp .env.example .env
-# Editá .env: generá JWT_SECRET con `openssl rand -base64 32` y
-# ADMIN_PASSWORD_HASH con la herramienta de más abajo.
-
-# 3. Backend (usa el profile "dev" por defecto)
-./mvnw spring-boot:run
-```
-
-La API queda en `http://localhost:8080`. Flyway crea el esquema automáticamente al arrancar. `.env` lo carga `spring-dotenv` automáticamente (no hace falta exportarlo a mano); nunca se commitea.
-
-### Cargar datos de prueba (Tano)
-
-```bash
-docker exec -i catalogo-api-mysql mysql --default-character-set=utf8mb4 -ucatalogo -pcatalogo catalogo_dev < src/main/resources/db/dev-seed.sql
-```
-
-> El flag `--default-character-set=utf8mb4` es necesario: el cliente `mysql` por defecto usa `latin1` y rompe tildes/ñ aunque la tabla ya sea `utf8mb4`.
-
-### Tests
-
-```bash
-./mvnw test
-```
-
-Corre contra la base de `docker compose` (los tests de contexto completo necesitan MySQL arriba); los tests de servicio/controller usan Mockito y no requieren base de datos.
-
-> Los tests de `com.catalogo.api.security` y `com.catalogo.api.integration` escriben datos reales contra la base de `docker compose` (login real, categorías/productos de prueba) porque verifican la reconciliación de variantes y la cadena de seguridad contra MySQL real, no contra mocks. Corren repetidas veces sin romperse, pero van dejando filas de prueba (`Librería test ...`, `Pizzas con producto`) en `catalogo_dev` — es un trade-off consciente para no montar una base de test aislada en esta etapa del proyecto. Si el volumen de esas filas te empieza a estorbar en el admin local, un `TRUNCATE` de `product`, `product_variant` y `category` (excepto los ids del seed) y volver a correr `dev-seed.sql` lo resuelve.
-
-## Configuración
-
-| Variable | Uso | Dónde se setea |
-|---|---|---|
-| `APP_CORS_ALLOWED_ORIGINS` | orígenes permitidos para el frontend, separados por coma | `dev`: default `http://localhost:5173`. `prod`: variable de entorno |
-| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | conexión a MySQL | solo profile `prod` (Railway u otro host) |
-| `PORT` | puerto HTTP | inyectado por la plataforma de deploy (Railway); default `8080` en local |
-| `SPRING_PROFILES_ACTIVE` | perfil activo | `dev` en local (default), `prod` en deploy |
-| `JWT_SECRET` | firma los tokens del admin | **obligatoria en todo profile, sin default** — la app no arranca sin ella |
-| `JWT_EXPIRATION_HOURS` | vencimiento del token | opcional, default `8` |
-| `ADMIN_USERNAME` | usuario del panel admin | **obligatoria en todo profile** |
-| `ADMIN_PASSWORD_HASH` | hash bcrypt de la contraseña del admin (nunca la contraseña en texto plano) | **obligatoria en todo profile** |
-
-Ver `.env.example` para el detalle completo, incluida la variable `.env` de dev (gitignoreada, cargada automáticamente por `spring-dotenv`).
-
-### Generar `ADMIN_PASSWORD_HASH`
-
-Sin depender de un generador bcrypt de terceros (no le mandes la contraseña real a una web):
-
-```bash
-./mvnw test -Dtest=PasswordHashGeneratorTool -Dpassword=tu-contraseña
-```
-
-Imprime `ADMIN_PASSWORD_HASH=...` por stdout — copiá esa línea a tu `.env` (o a las env vars de Railway al clonar para otro negocio). Sin `-Dpassword`, este test se salta solo; no corre como parte de `./mvnw test` normal.
+| Pieza | Elección |
+|---|---|
+| Lenguaje y framework | Java 21, Spring Boot 4.1, Maven Wrapper |
+| Base | MySQL 9; Flyway es el único dueño del esquema (`ddl-auto: none`) |
+| Seguridad | JWT propio (HS256) para el panel; Cloudflare Access opcional como segunda puerta |
+| Tests | JUnit 5, Mockito, Testcontainers (MySQL 9), ArchUnit |
+| Despliegue | Imagen de dos etapas (`Dockerfile`), Railway con `.railway/railway.ts` |
 
 ## Estructura
 
 ```
-controller/  -> HTTP, sin lógica de negocio
-service/     -> lógica de negocio, una interfaz por dominio (ver convención abajo)
-mapper/      -> mapeo entidad ↔ DTO, misma convención que service/
-repository/  -> acceso a datos (Spring Data JPA)
-entity/      -> entidades JPA (nunca expuestas directamente)
-dto/         -> contratos de entrada/salida, separados en request/ y response/
-exception/   -> manejo de errores centralizado
-config/      -> CORS
-security/    -> JWT (emisión/validación), SecurityConfig, filtro y entry point de auth
+src/main/java/com/catalogo/api/
+├── config/        CORS
+├── controller/    HTTP: recibe, delega en un service y devuelve
+├── domain/        entidades JPA, en singular
+├── dto/
+│   ├── request/   lo que entra, siempre con Bean Validation
+│   └── response/  lo que sale
+├── exception/     excepciones propias y GlobalExceptionHandler
+├── mapper/<área>/ interfaz + impl/ a mano: entidad → DTO, sin lógica
+├── repository/    Spring Data, sin lógica
+├── security/      JWT del panel, filtro de Cloudflare Access, SecurityConfig
+└── service/<área>/ interfaz + impl/ con la lógica de negocio
+
+src/main/resources/
+├── application.yml          valores comunes, todo leído de variables
+├── application-dev.yml      base local de docker-compose.yml
+├── application-prod.yml     base de producción por variables
+└── db/
+    ├── migration/           V1…V6 de Flyway
+    └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
+
+src/test/java/com/catalogo/api/  espeja main, más fixture/ y las reglas de ArchUnit
+.railway/                        configuración del servicio en Railway y el SDK que la evalúa
+.github/workflows/               verificación de cada PR
 ```
 
-### Convención: DTOs por dirección
+### Taxonomía
 
-`dto/` no mezcla entrada y salida en la misma carpeta:
+- **Interfaz + implementación** en `service/` y `mapper/`, siempre: `service/product/ProductService.java` y `service/product/impl/ProductServiceImpl.java`. Los controllers dependen de la interfaz. Un área nueva se agrega copiando el patrón.
+- **Un DTO por dirección.** `ProductRequest` es lo que se escribe; `ProductResponse` y `AdminProductResponse` son dos lecturas distintas del mismo dominio (la pública sólo muestra lo activo).
+- **Los mappers no deciden.** Arman el DTO; si un producto se excluye del listado lo decide el service.
+- **Las reglas se cumplen con tests.** `ReglasDeCapasTest`, `ReglasDeNombresTest` y `ReglasDeConfiguracionTest` (ArchUnit) rompen el build si un controller toca un repository, si una clase lleva un sufijo que no corresponde, si `ddl-auto` deja de ser `none`, si `open-in-view` se enciende, si la zona no es UTC o si un secreto tiene default.
 
+## Arquitectura
+
+API REST en capas, sin estado de sesión. Dos superficies: la pública, de sólo lectura, y la del panel, protegida.
+
+```mermaid
+flowchart LR
+    V[Visitante] --> FE[catalogo-frontend]
+    A[Dueño] --> FE
+    FE -- GET /api/config, /categories, /products --> C[controller]
+    FE -- Bearer JWT /api/admin/** --> F[AccessJwtFilter + JwtAuthenticationFilter]
+    F --> C
+    C --> S[service]
+    S --> M[mapper]
+    S --> R[repository]
+    R --> DB[(MySQL)]
+    FE -- wa.me con el pedido --> W[WhatsApp del negocio]
 ```
-dto/request/<Nombre>Request.java    -> lo que el cliente manda (siempre con Bean Validation)
-dto/response/<Nombre>Response.java  -> lo que la API devuelve
+
+**Flujo de una lectura pública:** `ProductController` → `ProductService` (filtra productos y variantes inactivos) → `ProductRepository` → `ProductMapper` → JSON.
+
+**Flujo de una escritura del panel:** el pedido pasa primero por `AccessJwtFilter` (si `ACCESS_JWT_MODE=enforce`, exige el token de Cloudflare Access) y después por `JwtAuthenticationFilter` (token propio del login). El service valida y persiste; los errores salen siempre con el mismo `ErrorResponse`.
+
+**El pedido no se persiste.** El carrito y el mensaje de WhatsApp los arma el frontend.
+
+### Modelo
+
+```mermaid
+erDiagram
+    business_config ||--o{ category : "un negocio"
+    category ||--o{ product : agrupa
+    product ||--o{ product_variant : "agregados opcionales"
+    business_config { string name; string logo_url; string whatsapp_number; string currency }
+    category { string name; int sort_order; bool active }
+    product { string code; string name; string description; string image_url; decimal price; bool active }
+    product_variant { string name; decimal price; bool active }
 ```
 
-Ejemplo: `dto/request/ProductRequest.java` (payload de `POST`/`PUT /api/admin/products`, con `@NotEmpty` en `variants`) vs. `dto/response/ProductResponse.java` y `dto/response/AdminProductResponse.java` (dos formas de salida distintas para el mismo dominio: la pública filtra a variantes activas, la de admin no). Un DTO nunca sirve para las dos direcciones a la vez, aunque el payload se parezca — mantiene explícito qué campos son obligatorios al escribir vs. qué campos existen al leer.
+`product.price` es el precio base. Las variantes son opcionales y se suman al precio base cuando el cliente las elige.
 
-### Convención: interfaz + implementación
+## Endpoints
 
-Este repo está pensado como **plantilla para clonar**, así que `service/` y `mapper/` siguen siempre el mismo patrón, sin excepciones, para que un dominio nuevo sea copiar-pegar-renombrar:
-
-```
-service/<dominio>/<Dominio>Service.java          -> interfaz (el contrato; qué hace, no cómo)
-service/<dominio>/impl/<Dominio>ServiceImpl.java -> implementación (@Service, la lógica real)
-
-mapper/<dominio>/<Dominio>Mapper.java             -> interfaz (entidad -> DTO)
-mapper/<dominio>/impl/<Dominio>MapperImpl.java    -> implementación (@Component)
-```
-
-Ejemplo real en el repo: `service/product/ProductService.java` (interfaz) + `service/product/impl/ProductServiceImpl.java` (`@Service`, ahí vive `reconcileVariants`); `mapper/product/ProductMapper.java` + `mapper/product/impl/ProductMapperImpl.java`.
-
-- Los controllers dependen del **tipo interfaz** (`private final ProductService productService`), nunca de la clase `Impl` — Spring inyecta la única implementación existente. Agregar una segunda implementación (ej. para testear, o un modo alternativo) no toca ningún controller.
-- Los mappers son **pura conversión entidad→DTO**, sin lógica de negocio (filtros, validaciones, excepciones) — eso vive en el `ServiceImpl`, que inyecta el mapper. Ejemplo: `ProductMapper.toResponse()` arma el DTO con solo las variantes activas; decidir si el producto entero se excluye del listado por quedar con cero variantes es responsabilidad de `ProductServiceImpl`, no del mapper.
-- Los tests de `ServiceImpl` instancian la clase real a mano (`new XServiceImpl(mockedRepo, new XMapperImpl())`) en vez de `@InjectMocks` — así el mapper real se ejecuta de verdad en el test (es una función pura, no I/O) y no hay que mantener sincronizados dos mocks. Los mappers también tienen sus propios tests directos en `mapper/<dominio>/impl/`.
-- Si un dominio nuevo no necesita mapeo (ej. `jwt`, que devuelve un record simple) o no tiene una entidad detrás, no hace falta forzarle un mapper — pero si mapea entidad→DTO, sigue esta convención siempre.
-
-## Cómo clonar esto para otro rubro
-
-1. Cloná el repo, creá una base de datos MySQL nueva.
-2. Corré la app: Flyway crea el esquema.
-3. Insertá una fila en `business_config` con los datos del nuevo negocio (nombre, logo, WhatsApp, color, moneda).
-4. Cargá categorías/productos/variantes desde el panel admin (Fase 3) o SQL directo.
-5. No se toca código en ningún paso de este proceso.
-
-## Endpoints públicos
+### Públicos
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | GET | `/api/config` | datos del negocio |
 | GET | `/api/categories` | categorías activas, ordenadas |
-| GET | `/api/products` | productos activos con variantes anidadas. Filtro opcional `?categoryId=` |
-| GET | `/api/products/{id}` | detalle de un producto. 404 si no existe, está inactivo, o quedó sin variantes activas |
+| GET | `/api/products` | productos activos con sus variantes activas; filtro opcional `?categoryId=` |
+| GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |
+| GET | `/actuator/health` | `UP` o `DOWN`, sin detalles |
 
-## Endpoints de administración
+### Panel
 
-Requieren `Authorization: Bearer <token>` (obtenido en el login), salvo el propio login. Ver la sección de auth más abajo.
+Todos piden `Authorization: Bearer <token>`, salvo el login.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/admin/login` | público. `{username, password}` → `{token, expiresAt}` |
+| POST | `/api/admin/login` | `{username, password}` → `{token, expiresAt}` |
 | PUT | `/api/admin/business-config` | actualiza los datos del negocio |
-| GET | `/api/admin/categories` | todas las categorías, activas **e inactivas** (a diferencia del endpoint público) |
-| POST | `/api/admin/categories` | crea una categoría |
-| PUT | `/api/admin/categories/{id}` | actualiza una categoría |
-| DELETE | `/api/admin/categories/{id}` | borra una categoría. 409 si todavía tiene productos asociados (activos o inactivos) |
-| GET | `/api/admin/products` | todos los productos, activos e inactivos, con todas sus variantes |
-| POST | `/api/admin/products` | crea un producto + sus variantes en una operación |
-| PUT | `/api/admin/products/{id}` | actualiza un producto y **reconcilia** su lista de variantes (ver abajo). 400 si `categoryId` no existe |
-| DELETE | `/api/admin/products/{id}` | borra un producto (cascada a sus variantes — `ON DELETE CASCADE`) |
+| GET · POST | `/api/admin/categories` | lista todas (activas e inactivas) · crea |
+| PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
+| GET · POST | `/api/admin/products` | lista todos con todas sus variantes · crea con sus variantes |
+| PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
+| POST | `/api/admin/precios/sincronizar` | trae los precios de la planilla y devuelve qué cambió |
 
-### Reconciliación de variantes
+**Precios desde una planilla.** Cada producto puede tener un `code` único (sin distinguir mayúsculas). Si `PRECIOS_PLANILLA_URL` apunta a una planilla de Google publicada como CSV, con columnas `Código` y `Precio` (las demás se ignoran), `service/precio` la descarga, la interpreta entera y recién entonces pisa el precio base de cada producto cuyo código aparece; las variantes no se tocan. Los precios se leen como los escribe una planilla en es-AR (`$ 1.234,50`) o en en-US (`1,234.50`). El catálogo público vuelve a leerla cuando venció la vigencia y, si Google no responde, sigue con los precios de la base. El panel la fuerza con `POST /api/admin/precios/sincronizar`, que devuelve los precios actualizados y sin cambios, los códigos que no tiene ningún producto y las filas para revisar. La descarga sigue redirecciones y tiene tope de 5 segundos y 2 MB.
 
-`PUT /api/admin/products/{id}` recibe la lista completa de variantes deseada, no operaciones individuales. Cada elemento se resuelve contra lo que ya hay en la base por su `id`:
+**Reconciliación de variantes.** `PUT /api/admin/products/{id}` recibe la lista completa deseada: una variante con `id` existente se actualiza en el lugar, una con `id: null` se crea y una que estaba en la base pero no vino se borra.
 
-- **con `id` existente** → se actualiza esa fila en el lugar (mismo `id` después del guardado, nunca se borra y recrea).
-- **con `id: null`** → se crea una variante nueva.
-- **una variante que estaba en la base pero no vino en el payload** → se borra.
+**Autenticación.** Un único administrador por despliegue, sin tabla de usuarios: `ADMIN_USERNAME` y `ADMIN_PASSWORD_HASH` (bcrypt). El token viaja en un header y no en una cookie, porque frontend y API viven en orígenes distintos. Credenciales inválidas y token faltante dan el mismo 401.
 
-Los tres casos se resuelven en la misma llamada (`ProductService.reconcileVariants`). **Desde 2026-08-12 (ver `handoff.md` sección 4b) las variantes son opcionales y aditivas**, no obligatorias: `product.price` es el precio base, cada variante activa/seleccionada se SUMA sobre ese precio, y un array vacío es válido (ya no hay `@NotEmpty` en `ProductRequest.variants`).
+## Configuración
 
-## Autenticación del admin
+Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicación no arranca.
 
-JWT stateless vía header `Authorization: Bearer`, no cookie/sesión — backend y frontend viven en orígenes distintos (Railway/Vercel), y una cookie cross-site necesita `SameSite=None; Secure`, frágil en dev sin HTTPS. Un admin único por instancia, sin tabla `admin_user`: las credenciales son enteramente `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` por variable de entorno (ver Configuración arriba). Clonar para otro rubro es setear otras env vars, no tocar código ni la base.
+| Variable | Uso |
+|---|---|
+| `SPRING_PROFILES_ACTIVE` | `dev` (default) o `prod` |
+| `PORT` | puerto HTTP; default `8080` |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | base de producción (perfil `prod`) |
+| `DB_POOL_MAX`, `DB_POOL_MIN` | tamaño del pool de Hikari; default 5 y 1 |
+| `APP_CORS_ALLOWED_ORIGINS` | orígenes del frontend, separados por coma |
+| `JWT_SECRET` | firma del token del panel. **Obligatoria** |
+| `JWT_EXPIRATION_HOURS` | vencimiento del token; default 8 |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | credenciales del panel. **Obligatorias** |
+| `ACCESS_JWT_MODE` | `off` (default), `report` o `enforce` |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | equipo y aplicación de Cloudflare Access |
+| `PRECIOS_PLANILLA_URL` | planilla de Google publicada como CSV (sólo `https://`). Vacía, no hay sincronización |
+| `PRECIOS_PLANILLA_VIGENCIA` | cada cuánto el catálogo vuelve a leer la planilla; default `5m` |
 
-- Login inválido y token faltante/inválido devuelven el mismo `ErrorResponse` (401, mensaje genérico, sin indicar qué campo estaba mal).
-- CSRF deshabilitado a propósito: sin cookie/credencial ambiente, no hay nada que un sitio malicioso pueda forzar a enviar.
+`.env.example` muestra la forma; el `.env` local lo carga `spring-dotenv` y nunca se versiona. El hash de la contraseña se genera en la máquina, sin mandarla a ningún sitio:
 
-## Estado del proyecto
+```bash
+./mvnw test -Dtest=PasswordHashGeneratorTool -Dpassword=tu-contraseña
+```
 
-- ✅ Fase 0 — Cimientos reusables (`business_config` + `GET /api/config`)
-- ✅ Fase 1 — Catálogo público (`category`, `product`, `product_variant` + endpoints de lectura)
-- ✅ Fase 2 — Carrito y checkout por WhatsApp (100% frontend — este repo no cambió: el pedido no se persiste, ver [catalogo-frontend](../catalogo-frontend))
-- ✅ Fase 3 — Panel de administración completo: login JWT, editar `business_config`, CRUD de categorías (409 de "categoría con productos"), CRUD de productos con reconciliación de variantes.
-- ⬜ Fase 4 — Pulido y deploy
+## Correr en local
+
+Requisitos: Java 21 y un motor de contenedores (Podman o Docker).
+
+```bash
+docker compose up -d          # MySQL 9 en 127.0.0.1:3308
+cp .env.example .env          # completar JWT_SECRET y ADMIN_*
+./mvnw spring-boot:run        # API en http://localhost:8080
+```
+
+Datos de ejemplo:
+
+```bash
+docker exec -i romy-api-mysql mysql --default-character-set=utf8mb4 \
+  -uromy -promy romy_dev < src/main/resources/db/dev-seed.sql
+```
+
+## Tests
+
+```bash
+./mvnw verify
+```
+
+Los tests de controller y de service usan Mockito. Los que levantan el contexto entero arrancan su propio MySQL 9 con Testcontainers, así que no dependen de la base local ni del `.env`.
+
+Cada PR corre en GitHub Actions: `./mvnw verify`, Gitleaks sobre los commits, Trivy sobre las dependencias de Maven y `pnpm audit` sobre el SDK de Railway.
+
+## Despliegue
+
+La imagen se construye con el `Dockerfile` de dos etapas: compila con Maven, separa el jar en las capas de Spring Boot y corre con un usuario sin privilegios (UID 10001), Temurin 21 fijado y un techo de memoria explícito.
+
+En Railway, `.railway/railway.ts` declara el servicio: builder Dockerfile, sonda en `/actuator/health` y la API dormida cuando no recibe pedidos. Se aplica con:
+
+```bash
+cd .railway && pnpm install --frozen-lockfile && railway config apply
+```
+
+## Crear un catálogo para un negocio nuevo
+
+Cada negocio es un repo propio que comparte la historia de la plantilla, para poder traer sus mejoras después:
+
+```bash
+git clone https://github.com/lautaromoreyraa/catalogo-api.git <negocio>-api
+cd <negocio>-api
+git remote rename origin plantilla
+git remote add origin https://github.com/lautaromoreyraa/<negocio>-api.git
+git push -u origin main develop
+```
+
+En el clon se cambian el nombre del servicio en `.railway/railway.ts` y en `pom.xml`, y el negocio se carga en `business_config` y desde el panel. Para traer una mejora de la plantilla: `git fetch plantilla && git merge plantilla/main` en una rama `feature/`.

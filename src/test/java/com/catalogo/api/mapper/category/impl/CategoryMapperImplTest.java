@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.dto.response.AdminCategoryResponse;
 import com.catalogo.api.dto.response.CategoryResponse;
-import com.catalogo.api.entity.Category;
+import com.catalogo.api.domain.Category;
 import org.junit.jupiter.api.Test;
 
 class CategoryMapperImplTest {

@@ -21,7 +21,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-// addFilters = false -- see BusinessConfigControllerTest for why.
 @WebMvcTest(ProductController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class ProductControllerTest {
@@ -32,14 +31,13 @@ class ProductControllerTest {
     @MockitoBean
     private ProductService productService;
 
-    // See BusinessConfigControllerTest for why JwtService needs mocking here too.
     @MockitoBean
     private JwtService jwtService;
 
     @Test
     void getProducts_returns200WithNestedVariants_whenNoCategoryFilter() throws Exception {
         ProductResponse product = new ProductResponse(
-                10L, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
+                10L, null, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
                 List.of(new ProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"))));
         when(productService.getProducts(isNull())).thenReturn(List.of(product));
 
@@ -63,7 +61,7 @@ class ProductControllerTest {
     @Test
     void getProduct_returns200_whenFound() throws Exception {
         ProductResponse product = new ProductResponse(
-                10L, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
+                10L, null, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
                 List.of(new ProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"))));
         when(productService.getProduct(10L)).thenReturn(product);
 
@@ -79,5 +77,15 @@ class ProductControllerTest {
         mockMvc.perform(get("/api/products/99"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    void elCatalogoPublicoExponeElCodigoDelProducto() throws Exception {
+        when(productService.getProduct(10L)).thenReturn(new ProductResponse(
+                10L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of()));
+
+        mockMvc.perform(get("/api/products/10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("PIZ-01"));
     }
 }

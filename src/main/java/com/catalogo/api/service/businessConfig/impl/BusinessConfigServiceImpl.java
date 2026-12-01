@@ -2,7 +2,7 @@ package com.catalogo.api.service.businessConfig.impl;
 
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
-import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.businessConfig.BusinessConfigMapper;
 import com.catalogo.api.repository.BusinessConfigRepository;
@@ -40,9 +40,6 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
         config.setWhatsappNumber(request.whatsappNumber());
         config.setCurrency(request.currency());
 
-        // No explicit save() call needed: `config` is a managed entity
-        // inside this @Transactional method, so Hibernate's dirty checking
-        // flushes these field changes on commit.
         return businessConfigMapper.toResponse(config);
     }
 }

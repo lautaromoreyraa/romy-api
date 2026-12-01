@@ -5,18 +5,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.URL;
 
-/**
- * Every constraint here exists because a malformed value would silently
- * break something downstream, not because "more validation is better":
- * - whatsappNumber: a bad value breaks every WhatsApp checkout link (Fase
- *   2) with no visible error to anyone until a customer complains.
- * - currency: shape-checked so a typo becomes a 400 here, not a currency
- *   the Intl API can't format.
- *
- * <p>No primaryColor/welcomeText here on purpose: the storefront's brand
- * color is now a fixed template value (frontend CSS), not per-business
- * config, and the welcome subtitle was dropped entirely.
- */
 public record BusinessConfigUpdateRequest(
         @NotBlank @Size(max = 120) String name,
         @Size(max = 500) @URL String logoUrl,

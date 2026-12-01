@@ -6,7 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
-import com.catalogo.api.entity.BusinessConfig;
+import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.businessConfig.impl.BusinessConfigMapperImpl;
 import com.catalogo.api.repository.BusinessConfigRepository;
@@ -17,12 +17,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/**
- * Uses the real BusinessConfigMapperImpl, not a mock -- only the repository
- * (actual I/O) is mocked. The mapper is a pure function; mocking it too
- * would mean these tests stop exercising real mapping and just assert
- * whatever the mock was told to return.
- */
 @ExtendWith(MockitoExtension.class)
 class BusinessConfigServiceImplTest {
 
@@ -82,7 +76,6 @@ class BusinessConfigServiceImplTest {
         assertThat(response.name()).isEqualTo("Tano Pizzas");
         assertThat(response.whatsappNumber()).isEqualTo("5493624000000");
         assertThat(response.currency()).isEqualTo("USD");
-        // The same managed entity was mutated in place, ready for dirty-checking to flush it.
         assertThat(existing.getName()).isEqualTo("Tano Pizzas");
     }
 

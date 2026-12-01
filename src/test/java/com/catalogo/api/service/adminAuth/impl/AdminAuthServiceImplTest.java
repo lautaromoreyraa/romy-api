@@ -53,7 +53,6 @@ class AdminAuthServiceImplTest {
 
     @Test
     void login_throwsBadCredentials_whenUsernameIsWrong() {
-        // Runs regardless of the username, on purpose -- see AdminAuthServiceImpl.
         when(passwordEncoder.matches(any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> adminAuthService.login(new LoginRequest("not-admin", "correct-password")))

@@ -17,10 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * Everything here requires a valid JWT -- enforced by SecurityConfig's
- * "/api/admin/**" rule, not by anything in this class.
- */
 @RestController
 @RequestMapping("/api/admin/products")
 @RequiredArgsConstructor

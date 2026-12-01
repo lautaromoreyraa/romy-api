@@ -24,12 +24,6 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-/**
- * addFilters = false: this is about CategoryRequest validation and the
- * controller/service/GlobalExceptionHandler wiring, not the real security
- * filter chain -- that's covered by AdminSecurityIntegrationTest, including
- * the "every category endpoint 401s without a token" checklist item.
- */
 @WebMvcTest(AdminCategoryController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminCategoryControllerTest {
@@ -69,10 +63,6 @@ class AdminCategoryControllerTest {
                 .andExpect(jsonPath("$.name").value("Postres"));
     }
 
-    /**
-     * The exact case flagged in the plan: `active` missing from the JSON
-     * must 400, never silently create an inactive category.
-     */
     @Test
     void createCategory_returns400_whenActiveFieldIsAbsent() throws Exception {
         mockMvc.perform(post("/api/admin/categories")
