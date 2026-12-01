@@ -11,7 +11,7 @@
 # -----------------------------------------------------------------------------
 #  ETAPA 1 — compilación
 # -----------------------------------------------------------------------------
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9.16-eclipse-temurin-21 AS build
 
 WORKDIR /build
 
@@ -33,7 +33,7 @@ RUN cp target/*.jar app.jar \
 # -----------------------------------------------------------------------------
 #  ETAPA 2 — ejecución
 # -----------------------------------------------------------------------------
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21.0.13_9-jre
 
 WORKDIR /app
 
@@ -43,6 +43,12 @@ RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
  && mkdir -p /app/tmp \
  && chown app:app /app/tmp
+
+RUN keytool -list -cacerts -storepass changeit > /tmp/cacerts.txt \
+ && grep -i emsign /tmp/cacerts.txt | sed 's/, [A-Z][a-z][a-z] [0-9].*//' \
+  | while read -r alias; do keytool -delete -cacerts -storepass changeit -alias "$alias" || exit 1; done \
+ && ! keytool -list -cacerts -storepass changeit | grep -qi emsign \
+ && rm /tmp/cacerts.txt
 
 # Las capas quedan de root: el usuario de la app las lee pero no puede
 # reescribirlas si alguien logra ejecutar código adentro.
