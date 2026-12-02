@@ -59,6 +59,9 @@ public class Product {
     @Column(nullable = false)
     private boolean active;
 
+    @Column(name = "sin_stock", nullable = false)
+    private boolean sinStock;
+
     @Column(name = "display_order", nullable = false)
     private Integer displayOrder;
 

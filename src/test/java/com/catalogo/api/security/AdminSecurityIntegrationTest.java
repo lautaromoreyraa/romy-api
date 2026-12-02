@@ -181,6 +181,11 @@ class AdminSecurityIntegrationTest {
                         .content(validProductBody))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/admin/products/1")).andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/admin/products/1/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sinStock": true}"""))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

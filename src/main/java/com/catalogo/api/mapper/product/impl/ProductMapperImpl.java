@@ -28,7 +28,8 @@ public class ProductMapperImpl implements ProductMapper {
                 product.getImageUrl(),
                 product.getPrice(),
                 product.getCategory().getId(),
-                activeVariants);
+                activeVariants,
+                product.isSinStock());
     }
 
     @Override
@@ -48,6 +49,7 @@ public class ProductMapperImpl implements ProductMapper {
                 product.getCategory().getId(),
                 product.isActive(),
                 product.getDisplayOrder(),
-                variants);
+                variants,
+                product.isSinStock());
     }
 }

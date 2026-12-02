@@ -11,5 +11,6 @@ public record ProductResponse(
         String imageUrl,
         BigDecimal price,
         Long categoryId,
-        List<ProductVariantResponse> variants) {
+        List<ProductVariantResponse> variants,
+        boolean sinStock) {
 }
