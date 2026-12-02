@@ -1,21 +1,17 @@
 package com.catalogo.api.service.foto.impl;
 
 import com.catalogo.api.service.foto.SubidaACloudinaryService;
+import com.catalogo.api.util.CloudinaryUtil;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -24,7 +20,6 @@ import org.springframework.stereotype.Service;
 public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
 
     private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(30);
-    private static final Pattern SECURE_URL = Pattern.compile("\"secure_url\"\\s*:\\s*\"([^\"]+)\"");
 
     private final String nube;
     private final String claveApi;
@@ -58,14 +53,10 @@ public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
         firmados.put("overwrite", "false");
         firmados.put("public_id", publicId);
         firmados.put("timestamp", String.valueOf(reloj.instant().getEpochSecond()));
-        String aFirmar = firmados.entrySet().stream()
-                .map(entrada -> entrada.getKey() + "=" + entrada.getValue())
-                .collect(Collectors.joining("&"));
-
         Map<String, String> formulario = new TreeMap<>(firmados);
         formulario.put("file", url);
         formulario.put("api_key", claveApi);
-        formulario.put("signature", sha1(aFirmar + secretoApi));
+        formulario.put("signature", CloudinaryUtil.firmar(firmados, secretoApi));
         String cuerpo = formulario.entrySet().stream()
                 .map(entrada -> entrada.getKey() + "=" + URLEncoder.encode(entrada.getValue(), StandardCharsets.UTF_8))
                 .collect(Collectors.joining("&"));
@@ -84,18 +75,10 @@ public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
         } catch (Exception e) {
             throw new IllegalStateException("No se pudo hablar con Cloudinary: " + e.getMessage(), e);
         }
-        Matcher secureUrl = SECURE_URL.matcher(respuesta.body() == null ? "" : respuesta.body());
-        if (respuesta.statusCode() != 200 || !secureUrl.find()) {
+        if (respuesta.statusCode() != 200) {
             throw new IllegalStateException("Cloudinary respondió " + respuesta.statusCode());
         }
-        return secureUrl.group(1).replace("\\/", "/");
-    }
-
-    private static String sha1(String texto) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(texto.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("La JVM no tiene SHA-1", e);
-        }
+        return CloudinaryUtil.direccionSegura(respuesta.body(), nube)
+                .orElseThrow(() -> new IllegalStateException("Cloudinary no devolvió una dirección de la nube propia"));
     }
 }

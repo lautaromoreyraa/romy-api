@@ -1,6 +1,7 @@
 package com.catalogo.api.repository;
 
 import com.catalogo.api.domain.Product;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -29,7 +30,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByCodeIsNotNull();
 
-    List<Product> findByCodeIn(java.util.Collection<String> codes);
+    List<Product> findByCodeIn(Collection<String> codes);
 
     Optional<Product> findByCodeIgnoreCase(String code);
 

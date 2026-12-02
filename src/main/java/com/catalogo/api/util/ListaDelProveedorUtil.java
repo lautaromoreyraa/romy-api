@@ -17,6 +17,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 
 public final class ListaDelProveedorUtil {
 
@@ -28,6 +29,15 @@ public final class ListaDelProveedorUtil {
     private static final int LARGO_CODIGO = 20;
     private static final int LARGO_EAN = 30;
     private static final int LARGO_DESCRIPCION = 255;
+    private static final int FILAS_MAXIMAS = 100_000;
+    private static final int FILAS_INVALIDAS_INFORMADAS = 200;
+    private static final double INFLADO_MINIMO = 0.05;
+    private static final long ENTRADA_MAXIMA = 100L * 1024 * 1024;
+
+    static {
+        ZipSecureFile.setMinInflateRatio(INFLADO_MINIMO);
+        ZipSecureFile.setMaxEntrySize(ENTRADA_MAXIMA);
+    }
 
     private record Columnas(int codigo, int descripcion, int ean, int precio) {
     }
@@ -70,6 +80,10 @@ public final class ListaDelProveedorUtil {
         if (columnas == null) {
             throw sinTitulos();
         }
+        if (hoja.getLastRowNum() > FILAS_MAXIMAS) {
+            throw new ListaDelProveedorInvalidaException(
+                    "La lista tiene más de " + FILAS_MAXIMAS + " filas: revisá que sea la del proveedor.");
+        }
 
         List<FilaDeLista> filas = new ArrayList<>();
         List<Integer> invalidas = new ArrayList<>();
@@ -94,7 +108,9 @@ public final class ListaDelProveedorUtil {
                     && precio.get().compareTo(PRECIO_MAXIMO) <= 0
                     && vistos.add(codigo);
             if (!valida) {
-                invalidas.add(numero + 1);
+                if (invalidas.size() < FILAS_INVALIDAS_INFORMADAS) {
+                    invalidas.add(numero + 1);
+                }
                 continue;
             }
             filas.add(new FilaDeLista(codigo, limpiarDescripcion(descripcion),
