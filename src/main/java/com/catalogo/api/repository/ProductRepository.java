@@ -29,6 +29,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByCodeIsNotNull();
 
+    List<Product> findByCodeIn(java.util.Collection<String> codes);
+
     Optional<Product> findByCodeIgnoreCase(String code);
 
     @Query("""

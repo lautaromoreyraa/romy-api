@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -39,6 +40,10 @@ public class BusinessConfig {
 
     @Column(nullable = false, length = 3)
     private String currency;
+
+    @Column(name = "margen_porcentaje", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal margenPorcentaje = BigDecimal.ZERO;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

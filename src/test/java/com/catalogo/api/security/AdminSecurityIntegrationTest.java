@@ -3,6 +3,7 @@ package com.catalogo.api.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -29,6 +30,7 @@ import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -68,6 +70,7 @@ class AdminSecurityIntegrationTest {
                     .name("Test Business")
                     .whatsappNumber("5493624123456")
                     .currency("ARS")
+                    .margenPorcentaje(BigDecimal.ZERO)
                     .build());
         }
     }
@@ -181,6 +184,24 @@ class AdminSecurityIntegrationTest {
     }
 
     @Test
+    void cadaEndpointDeLaListaDelProveedorDevuelve401SinToken() throws Exception {
+        mockMvc.perform(multipart("/api/admin/lista-del-proveedor")
+                        .file(new MockMultipartFile("archivo", "lista.xlsx", "application/octet-stream", new byte[] {1})))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/lista-del-proveedor")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/admin/lista-del-proveedor/cargar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"codigos": ["33754"], "categoryId": 1}"""))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void laConfiguracionDelPanelDevuelve401SinToken() throws Exception {
+        mockMvc.perform(get("/api/admin/business-config")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void deleteCategory_returns409AndLeavesTheProductIntact_whenCategoryHasAProduct() throws Exception {
         Category category = categoryRepository.save(Category.builder()
                 .name("Pizzas con producto")
@@ -285,7 +306,8 @@ class AdminSecurityIntegrationTest {
                   "name": "%s",
                   "logoUrl": null,
                   "whatsappNumber": "5493624123456",
-                  "currency": "ARS"
+                  "currency": "ARS",
+                  "margenPorcentaje": 0
                 }""".formatted(name);
     }
 }

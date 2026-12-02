@@ -1,0 +1,11 @@
+package com.catalogo.api.dto.request;
+
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.List;
+
+public record CargaDeArticulosRequest(
+        @NotEmpty @Size(max = 500) List<String> codigos,
+        @NotNull Long categoryId) {
+}
