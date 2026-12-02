@@ -59,7 +59,8 @@ class AvisoServiceImplTest {
         servicio("token", "chat-1").pedidoNuevo(pedido());
 
         assertThat(rutas).containsExactly("/bottoken/sendMessage");
-        assertThat(cuerpos.getFirst()).contains("chat_id=chat-1", "Pedido nuevo #7", "Valentina");
+        assertThat(cuerpos.getFirst()).contains("chat_id=chat-1", "Pedido nuevo #7", "Valentina · envío a domicilio",
+                "Ver y confirmar: https://panel.test/admin/pedidos/7");
         assertThat(cuerpos.getFirst()).doesNotContain("5493624123456", "Sarmiento", "timbre");
     }
 
@@ -89,8 +90,8 @@ class AvisoServiceImplTest {
     void elPedidoPagadoSeAvisaConLineasTotalEntregaYEnlaceSinDatosDelCliente() {
         servicio("token", "chat-1").pedidoPagado(pedido());
 
-        assertThat(cuerpos.getFirst()).contains("Pedido #7 pagado", "2 × Cuaderno", "$ 11.000", "envío",
-                "https://panel.test/admin/pedidos/7");
+        assertThat(cuerpos.getFirst()).contains("Pedido #7 pagado", "Valentina · envío a domicilio",
+                "2 x Cuaderno: $ 11.000", "Total: $ 11.000", "Ver el pedido: https://panel.test/admin/pedidos/7");
         assertThat(cuerpos.getFirst()).doesNotContain("5493624123456", "Sarmiento", "timbre");
     }
 

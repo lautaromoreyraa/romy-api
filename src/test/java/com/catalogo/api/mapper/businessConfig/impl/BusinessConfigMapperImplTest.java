@@ -20,6 +20,7 @@ class BusinessConfigMapperImplTest {
                 .logoUrl("https://res.cloudinary.com/demo/tano-logo.png")
                 .whatsappNumber("5493624123456")
                 .currency("ARS")
+                .direccion("Av. 9 de Julio 1234, Resistencia")
                 .build();
 
         BusinessConfigResponse response = mapper.toResponse(config);
@@ -28,7 +29,8 @@ class BusinessConfigMapperImplTest {
                 "Tano",
                 "https://res.cloudinary.com/demo/tano-logo.png",
                 "5493624123456",
-                "ARS"));
+                "ARS",
+                "Av. 9 de Julio 1234, Resistencia"));
     }
 
     @Test
@@ -40,6 +42,7 @@ class BusinessConfigMapperImplTest {
                 .whatsappNumber("5493624123456")
                 .currency("ARS")
                 .margenPorcentaje(new BigDecimal("40.00"))
+                .direccion("Av. 9 de Julio 1234, Resistencia")
                 .build();
 
         AdminBusinessConfigResponse response = mapper.toAdminResponse(config);
@@ -49,6 +52,20 @@ class BusinessConfigMapperImplTest {
                 "https://res.cloudinary.com/demo/tano-logo.png",
                 "5493624123456",
                 "ARS",
-                new BigDecimal("40.00")));
+                new BigDecimal("40.00"),
+                "Av. 9 de Julio 1234, Resistencia"));
+    }
+
+    @Test
+    void sinDireccionCargadaLasDosRespuestasLaDevuelvenNula() {
+        BusinessConfig config = BusinessConfig.builder()
+                .id(1L)
+                .name("Tano")
+                .whatsappNumber("5493624123456")
+                .currency("ARS")
+                .build();
+
+        assertThat(mapper.toResponse(config).direccion()).isNull();
+        assertThat(mapper.toAdminResponse(config).direccion()).isNull();
     }
 }

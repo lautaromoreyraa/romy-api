@@ -16,5 +16,6 @@ public record BusinessConfigUpdateRequest(
         String whatsappNumber,
         @NotBlank @Pattern(regexp = "^[A-Z]{3}$", message = "must be a 3-letter ISO 4217 code, e.g. ARS")
         String currency,
-        @NotNull @DecimalMin("0") @DecimalMax("500") BigDecimal margenPorcentaje) {
+        @NotNull @DecimalMin("0") @DecimalMax("500") BigDecimal margenPorcentaje,
+        @Size(max = 200) String direccion) {
 }

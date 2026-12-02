@@ -4,5 +4,6 @@ public record BusinessConfigResponse(
         String name,
         String logoUrl,
         String whatsappNumber,
-        String currency) {
+        String currency,
+        String direccion) {
 }
