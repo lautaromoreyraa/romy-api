@@ -87,6 +87,25 @@ public class GlobalExceptionHandler {
                         HttpStatus.BAD_REQUEST.value(), "Validation Failed", "One or more fields are invalid", fieldErrors));
     }
 
+    @ExceptionHandler(CampoInvalidoException.class)
+    public ResponseEntity<ErrorResponse> handleCampoInvalido(CampoInvalidoException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.ofValidation(
+                        HttpStatus.BAD_REQUEST.value(), "Validation Failed", ex.getMessage(), Map.of(ex.getCampo(), ex.getMessage())));
+    }
+
+    @ExceptionHandler(FirmaInvalidaException.class)
+    public ResponseEntity<ErrorResponse> handleFirmaInvalida(FirmaInvalidaException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(ErrorResponse.of(HttpStatus.UNAUTHORIZED.value(), "Unauthorized", ex.getMessage()));
+    }
+
+    @ExceptionHandler(MercadoPagoException.class)
+    public ResponseEntity<ErrorResponse> handleMercadoPago(MercadoPagoException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(ErrorResponse.of(HttpStatus.BAD_GATEWAY.value(), "Bad Gateway", ex.getMessage()));
+    }
+
     @ExceptionHandler(ListaDelProveedorInvalidaException.class)
     public ResponseEntity<ErrorResponse> handleListaInvalida(ListaDelProveedorInvalidaException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)

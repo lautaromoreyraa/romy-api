@@ -1,0 +1,254 @@
+package com.catalogo.api.service.pedido.impl;
+
+import com.catalogo.api.domain.LineaDePedido;
+import com.catalogo.api.domain.Pedido;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.dto.request.ConfirmacionDePedidoRequest;
+import com.catalogo.api.dto.request.LineaDePedidoRequest;
+import com.catalogo.api.dto.request.LineaQueQuedaRequest;
+import com.catalogo.api.dto.request.PedidoRequest;
+import com.catalogo.api.dto.response.PedidoAdminResponse;
+import com.catalogo.api.dto.response.PedidoCreadoResponse;
+import com.catalogo.api.dto.response.PedidoPublicoResponse;
+import com.catalogo.api.dto.response.PedidoResumenResponse;
+import com.catalogo.api.enumeration.EstadoDePedido;
+import com.catalogo.api.enumeration.FormaDeEntrega;
+import com.catalogo.api.exception.CampoInvalidoException;
+import com.catalogo.api.exception.ConflictException;
+import com.catalogo.api.exception.InvalidReferenceException;
+import com.catalogo.api.exception.ResourceNotFoundException;
+import com.catalogo.api.mapper.pedido.PedidoMapper;
+import com.catalogo.api.repository.PedidoRepository;
+import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.aviso.AvisoService;
+import com.catalogo.api.service.mercadoPago.MercadoPagoService;
+import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
+import com.catalogo.api.service.pedido.LimiteDePedidosService;
+import com.catalogo.api.service.pedido.PedidoService;
+import com.catalogo.api.util.TelefonoUtil;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class PedidoServiceImpl implements PedidoService {
+
+    private static final Duration PLAZO_PARA_PAGAR = Duration.ofHours(24);
+    private static final BigDecimal ENVIO_MAXIMO = new BigDecimal("100000");
+
+    private final PedidoRepository pedidoRepository;
+    private final ProductRepository productRepository;
+    private final PedidoMapper pedidoMapper;
+    private final LimiteDePedidosService limiteDePedidos;
+    private final VerificacionHumanaService verificacionHumana;
+    private final MercadoPagoService mercadoPago;
+    private final AvisoService avisos;
+    private final Clock reloj;
+
+    @Override
+    @Transactional
+    public PedidoCreadoResponse crear(PedidoRequest request, String ip) {
+        limiteDePedidos.registrar(ip);
+        verificacionHumana.verificar(request.turnstileToken(), ip);
+
+        String telefono = TelefonoUtil.normalizar(request.telefono())
+                .orElseThrow(() -> new CampoInvalidoException(
+                        "telefono", "Escribí un celular argentino con la característica, por ejemplo 362 4123456."));
+        String direccion = request.formaDeEntrega() == FormaDeEntrega.ENVIO ? textoOpcional(request.direccion()) : null;
+        if (request.formaDeEntrega() == FormaDeEntrega.ENVIO && direccion == null) {
+            throw new CampoInvalidoException("direccion", "Escribí la dirección de entrega.");
+        }
+
+        Pedido pedido = Pedido.builder()
+                .idPublico(UUID.randomUUID().toString())
+                .nombreDelCliente(request.nombre().strip())
+                .telefono(telefono)
+                .formaDeEntrega(request.formaDeEntrega())
+                .direccion(direccion)
+                .nota(textoOpcional(request.nota()))
+                .estado(EstadoDePedido.NUEVO)
+                .costoDeEnvio(BigDecimal.ZERO)
+                .creadoEn(reloj.instant())
+                .build();
+        for (LineaDePedidoRequest lineaPedida : request.lineas()) {
+            pedido.agregarLinea(linea(lineaPedida));
+        }
+        pedido.setTotal(total(pedido));
+
+        Pedido guardado = pedidoRepository.save(pedido);
+        avisos.pedidoNuevo(guardado);
+        return new PedidoCreadoResponse(guardado.getNumero(), guardado.getIdPublico(), guardado.getTotal());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PedidoPublicoResponse consultarPublico(String idPublico) {
+        Pedido pedido = pedidoRepository.findConLineasPorIdPublico(idPublico)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado"));
+        return pedidoMapper.toPublicoResponse(pedido);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PedidoResumenResponse> listar(EstadoDePedido estado) {
+        return pedidoRepository.listar(estado).stream().map(pedidoMapper::toResumenResponse).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PedidoAdminResponse detalle(Long numero) {
+        return pedidoMapper.toAdminResponse(buscar(numero));
+    }
+
+    @Override
+    @Transactional
+    public PedidoAdminResponse confirmar(Long numero, ConfirmacionDePedidoRequest request) {
+        Pedido pedido = buscar(numero);
+        if (pedido.getEstado() != EstadoDePedido.NUEVO) {
+            throw new ConflictException("El pedido #" + numero + " ya no está nuevo: está " + estadoEnTexto(pedido) + ".");
+        }
+
+        Map<Long, LineaDePedido> lineasDelPedido = pedido.getLineas().stream()
+                .collect(Collectors.toMap(LineaDePedido::getId, linea -> linea));
+        Map<Long, Integer> quedan = new HashMap<>();
+        for (LineaQueQuedaRequest queda : request.lineas()) {
+            LineaDePedido linea = lineasDelPedido.get(queda.lineaId());
+            if (linea == null) {
+                throw new InvalidReferenceException("La línea " + queda.lineaId() + " no es de este pedido.");
+            }
+            if (queda.cantidad() > linea.getCantidad()) {
+                throw new InvalidReferenceException("No se puede pedir más de " + linea.getCantidad() + " de "
+                        + linea.getNombre() + ": sólo se pueden bajar cantidades.");
+            }
+            quedan.put(queda.lineaId(), queda.cantidad());
+        }
+
+        BigDecimal costoDeEnvio = costoDeEnvio(pedido.getFormaDeEntrega(), request.costoDeEnvio());
+
+        if (!mercadoPago.configurado()) {
+            throw new ConflictException("Mercado Pago no está configurado");
+        }
+
+        pedido.getLineas().removeIf(linea -> !quedan.containsKey(linea.getId()));
+        pedido.getLineas().forEach(linea -> linea.setCantidad(quedan.get(linea.getId())));
+        pedido.setCostoDeEnvio(costoDeEnvio);
+        pedido.setTotal(total(pedido).add(costoDeEnvio));
+        Instant ahora = reloj.instant();
+        pedido.setConfirmadoEn(ahora);
+        pedido.setVenceEn(ahora.plus(PLAZO_PARA_PAGAR));
+        pedido.setEstado(EstadoDePedido.CONFIRMADO);
+
+        PreferenciaDePago preferencia = mercadoPago.crearPreferencia(pedido);
+        pedido.setPreferenciaId(preferencia.id());
+        pedido.setLinkDePago(preferencia.linkDePago());
+
+        return pedidoMapper.toAdminResponse(pedidoRepository.saveAndFlush(pedido));
+    }
+
+    @Override
+    @Transactional
+    public PedidoAdminResponse rechazar(Long numero) {
+        Pedido pedido = buscar(numero);
+        if (pedido.getEstado() != EstadoDePedido.NUEVO && pedido.getEstado() != EstadoDePedido.CONFIRMADO) {
+            throw new ConflictException("El pedido #" + numero + " no se puede rechazar: está " + estadoEnTexto(pedido) + ".");
+        }
+        pedido.setEstado(EstadoDePedido.RECHAZADO);
+        pedido.setRechazadoEn(reloj.instant());
+        return pedidoMapper.toAdminResponse(pedido);
+    }
+
+    @Override
+    @Transactional
+    public PedidoAdminResponse entregar(Long numero) {
+        Pedido pedido = buscar(numero);
+        if (pedido.getEstado() != EstadoDePedido.PAGADO) {
+            throw new ConflictException("Sólo se entrega un pedido pagado: el #" + numero + " está " + estadoEnTexto(pedido) + ".");
+        }
+        pedido.setEstado(EstadoDePedido.ENTREGADO);
+        pedido.setEntregadoEn(reloj.instant());
+        return pedidoMapper.toAdminResponse(pedido);
+    }
+
+    @Override
+    @Transactional
+    @Scheduled(initialDelayString = "PT1H", fixedDelayString = "PT1H")
+    public int vencerConfirmadosViejos() {
+        List<Pedido> vencidos = pedidoRepository.findByEstadoAndVenceEnLessThanEqual(EstadoDePedido.CONFIRMADO, reloj.instant());
+        vencidos.forEach(pedido -> pedido.setEstado(EstadoDePedido.VENCIDO));
+        return vencidos.size();
+    }
+
+    private Pedido buscar(Long numero) {
+        return pedidoRepository.findConLineas(numero)
+                .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado: " + numero));
+    }
+
+    private LineaDePedido linea(LineaDePedidoRequest pedida) {
+        Product producto = productRepository.findByIdWithVariants(pedida.productoId())
+                .orElseThrow(() -> new InvalidReferenceException("El producto " + pedida.productoId() + " no existe."));
+        if (!producto.isActive()) {
+            throw new InvalidReferenceException(producto.getName() + " ya no está en el catálogo.");
+        }
+        if (producto.isSinStock()) {
+            throw new InvalidReferenceException(producto.getName() + " está sin stock.");
+        }
+        Set<Long> idsPedidos = new LinkedHashSet<>(pedida.varianteIds());
+        Map<Long, ProductVariant> variantesDelProducto = producto.getVariants().stream()
+                .collect(Collectors.toMap(ProductVariant::getId, variante -> variante));
+        BigDecimal precio = producto.getPrice();
+        StringBuilder nombres = new StringBuilder();
+        for (Long id : idsPedidos) {
+            ProductVariant variante = variantesDelProducto.get(id);
+            if (variante == null || !variante.isActive()) {
+                throw new InvalidReferenceException("La variante elegida no es de " + producto.getName() + ".");
+            }
+            precio = precio.add(variante.getPrice());
+            nombres.append(nombres.isEmpty() ? "" : ", ").append(variante.getName());
+        }
+        String nombre = nombres.isEmpty() ? producto.getName() : producto.getName() + " (" + nombres + ")";
+        return LineaDePedido.builder()
+                .productoId(producto.getId())
+                .codigo(producto.getCode())
+                .nombre(nombre)
+                .precioUnitario(precio)
+                .cantidad(pedida.cantidad())
+                .build();
+    }
+
+    private static BigDecimal costoDeEnvio(FormaDeEntrega formaDeEntrega, BigDecimal pedido) {
+        if (formaDeEntrega != FormaDeEntrega.ENVIO) {
+            return BigDecimal.ZERO;
+        }
+        if (pedido == null || pedido.signum() < 0 || pedido.compareTo(ENVIO_MAXIMO) > 0) {
+            throw new CampoInvalidoException("costoDeEnvio", "El costo de envío tiene que estar entre 0 y 100.000.");
+        }
+        return pedido;
+    }
+
+    private static BigDecimal total(Pedido pedido) {
+        return pedido.getLineas().stream().map(LineaDePedido::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static String textoOpcional(String texto) {
+        return texto == null || texto.isBlank() ? null : texto.strip();
+    }
+
+    private static String estadoEnTexto(Pedido pedido) {
+        return pedido.getEstado().name().toLowerCase();
+    }
+}
