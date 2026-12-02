@@ -35,7 +35,7 @@ src/main/resources/
 ├── application-dev.yml      base local de docker-compose.yml
 ├── application-prod.yml     base de producción por variables
 └── db/
-    ├── migration/           V1…V11 de Flyway
+    ├── migration/           V1…V12 de Flyway
     └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
 
 src/test/java/com/catalogo/api/  espeja main, más fixture/ y las reglas de ArchUnit
@@ -75,7 +75,7 @@ flowchart LR
 
 **Flujo de una escritura del panel:** el pedido pasa primero por `AccessJwtFilter` (si `ACCESS_JWT_MODE=enforce`, exige el token de Cloudflare Access) y después por `JwtAuthenticationFilter` (token propio del login). El service valida y persiste; los errores salen siempre con el mismo `ErrorResponse`.
 
-**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular (`util/TelefonoUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota. Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
+**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular (`util/TelefonoUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano con el número, el nombre y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado) (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
 
 ```mermaid
 stateDiagram-v2
@@ -95,7 +95,7 @@ erDiagram
     business_config ||--o{ category : "un negocio"
     category ||--o{ product : agrupa
     product ||--o{ product_variant : "agregados opcionales"
-    business_config { string name; string logo_url; string whatsapp_number; string currency }
+    business_config { string name; string logo_url; string whatsapp_number; string currency; string direccion; decimal margen_porcentaje }
     category { string name; int sort_order; bool active }
     product { string code; string name; string description; string image_url; decimal price; bool active }
     product_variant { string name; decimal price; bool active }
@@ -115,7 +115,7 @@ erDiagram
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/config` | datos del negocio |
+| GET | `/api/config` | datos públicos del negocio, con la dirección del local (sin el margen) |
 | GET | `/api/categories` | categorías activas, ordenadas |
 | GET | `/api/products` | productos activos con sus variantes activas; filtro opcional `?categoryId=` |
 | GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |

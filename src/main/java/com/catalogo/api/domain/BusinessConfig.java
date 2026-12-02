@@ -41,6 +41,9 @@ public class BusinessConfig {
     @Column(nullable = false, length = 3)
     private String currency;
 
+    @Column(length = 200)
+    private String direccion;
+
     @Column(name = "margen_porcentaje", nullable = false, precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal margenPorcentaje = BigDecimal.ZERO;

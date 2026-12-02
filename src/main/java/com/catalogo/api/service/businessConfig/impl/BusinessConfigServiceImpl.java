@@ -45,6 +45,9 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
         config.setWhatsappNumber(request.whatsappNumber());
         config.setCurrency(request.currency());
         config.setMargenPorcentaje(request.margenPorcentaje());
+        if (request.direccion() != null) {
+            config.setDireccion(request.direccion().isBlank() ? null : request.direccion().strip());
+        }
 
         if (cambiaElMargen) {
             listaDelProveedorService.recalcularPrecios();

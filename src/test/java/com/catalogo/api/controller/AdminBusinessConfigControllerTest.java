@@ -50,7 +50,12 @@ class AdminBusinessConfigControllerTest {
 
     private static AdminBusinessConfigResponse respuesta(String margen) {
         return new AdminBusinessConfigResponse(
-                "Tano", "https://res.cloudinary.com/demo/logo.png", "5493624123456", "ARS", new BigDecimal(margen));
+                "Tano", "https://res.cloudinary.com/demo/logo.png", "5493624123456", "ARS", new BigDecimal(margen),
+                "Av. 9 de Julio 1234, Resistencia");
+    }
+
+    private static String cuerpoConDireccion(String direccionJson) {
+        return VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": 40, \"direccion\": " + direccionJson);
     }
 
     @Test
@@ -164,6 +169,89 @@ class AdminBusinessConfigControllerTest {
                         .content(VALID_BODY.replace(",\n  \"margenPorcentaje\": 40", "")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.margenPorcentaje").exists());
+
+        verify(businessConfigService, never()).updateConfig(any());
+    }
+
+    @Test
+    void obtenerLaConfiguracionDelPanelDevuelveLaDireccion() throws Exception {
+        when(businessConfigService.getAdminConfig()).thenReturn(respuesta("40"));
+
+        mockMvc.perform(get("/api/admin/business-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.direccion").value("Av. 9 de Julio 1234, Resistencia"));
+    }
+
+    @Test
+    void actualizarDevuelveLaDireccionGuardada() throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoConDireccion("\"Av. 9 de Julio 1234, Resistencia\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.direccion").value("Av. 9 de Julio 1234, Resistencia"));
+    }
+
+    @Test
+    void actualizarLePasaLaDireccionAlServicio() throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoConDireccion("\"Güemes 456\"")))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<BusinessConfigUpdateRequest> pedido = ArgumentCaptor.forClass(BusinessConfigUpdateRequest.class);
+        verify(businessConfigService).updateConfig(pedido.capture());
+        assertThat(pedido.getValue().direccion()).isEqualTo("Güemes 456");
+    }
+
+    @Test
+    void actualizarSinElCampoDireccionLePasaNullAlServicioParaQueConserveLaQueHabia() throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<BusinessConfigUpdateRequest> pedido = ArgumentCaptor.forClass(BusinessConfigUpdateRequest.class);
+        verify(businessConfigService).updateConfig(pedido.capture());
+        assertThat(pedido.getValue().direccion()).isNull();
+    }
+
+    @Test
+    void actualizarAceptaLaDireccionEnBlancoParaBorrarla() throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoConDireccion("\"   \"")))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<BusinessConfigUpdateRequest> pedido = ArgumentCaptor.forClass(BusinessConfigUpdateRequest.class);
+        verify(businessConfigService).updateConfig(pedido.capture());
+        assertThat(pedido.getValue().direccion()).isBlank();
+    }
+
+    @Test
+    void actualizarAceptaUnaDireccionDeDoscientosCaracteres() throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoConDireccion("\"" + "a".repeat(200) + "\"")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void actualizarRechazaUnaDireccionDeMasDeDoscientosCaracteres() throws Exception {
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoConDireccion("\"" + "a".repeat(201) + "\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.direccion").exists());
 
         verify(businessConfigService, never()).updateConfig(any());
     }

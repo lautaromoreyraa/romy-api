@@ -15,11 +15,15 @@ public final class MensajeDeTelegramUtil {
     }
 
     public static String pedidoNuevo(Pedido pedido, String urlDelPanel) {
-        return "Pedido nuevo #" + pedido.getNumero() + "\n" + cuerpo(pedido, urlDelPanel);
+        return "Pedido nuevo #" + pedido.getNumero() + "\n"
+                + detalle(pedido)
+                + "Ver y confirmar: " + enlace(pedido, urlDelPanel);
     }
 
     public static String pedidoPagado(Pedido pedido, String urlDelPanel) {
-        return "Pedido #" + pedido.getNumero() + " pagado\n" + cuerpo(pedido, urlDelPanel);
+        return "Pedido #" + pedido.getNumero() + " pagado\n"
+                + detalle(pedido)
+                + "Ver el pedido: " + enlace(pedido, urlDelPanel);
     }
 
     public static String pagoQueNoCoincide(String pagoId, Long numero) {
@@ -28,21 +32,25 @@ public final class MensajeDeTelegramUtil {
                 + pedido + "). Revisalo en Mercado Pago antes de entregar.";
     }
 
-    private static String cuerpo(Pedido pedido, String urlDelPanel) {
+    private static String detalle(Pedido pedido) {
         StringBuilder texto = new StringBuilder();
-        texto.append("Cliente: ").append(pedido.getNombreDelCliente()).append('\n');
+        texto.append(pedido.getNombreDelCliente()).append(" · ")
+                .append(pedido.getFormaDeEntrega() == FormaDeEntrega.ENVIO ? "envío a domicilio" : "retira en el local")
+                .append("\n\n");
         for (LineaDePedido linea : pedido.getLineas()) {
-            texto.append(linea.getCantidad()).append(" × ").append(linea.getNombre())
-                    .append(" — ").append(pesos(linea.subtotal())).append('\n');
+            texto.append(linea.getCantidad()).append(" x ").append(linea.getNombre())
+                    .append(": ").append(pesos(linea.subtotal())).append('\n');
         }
+        texto.append('\n');
         if (pedido.getCostoDeEnvio() != null && pedido.getCostoDeEnvio().signum() > 0) {
-            texto.append("Envío — ").append(pesos(pedido.getCostoDeEnvio())).append('\n');
+            texto.append("Envío: ").append(pesos(pedido.getCostoDeEnvio())).append('\n');
         }
         texto.append("Total: ").append(pesos(pedido.getTotal())).append('\n');
-        texto.append("Entrega: ").append(pedido.getFormaDeEntrega() == FormaDeEntrega.ENVIO ? "envío" : "retiro en el local")
-                .append('\n');
-        texto.append(sinBarraFinal(urlDelPanel)).append("/admin/pedidos/").append(pedido.getNumero());
         return texto.toString();
+    }
+
+    private static String enlace(Pedido pedido, String urlDelPanel) {
+        return sinBarraFinal(urlDelPanel) + "/admin/pedidos/" + pedido.getNumero();
     }
 
     private static String pesos(BigDecimal monto) {

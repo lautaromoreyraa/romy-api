@@ -48,22 +48,51 @@ class MensajeDeTelegramUtilTest {
     }
 
     @Test
-    void elAvisoDePedidoNuevoLlevaNumeroNombreYEnlaceAlPanel() {
+    void elAvisoDePedidoNuevoConRetiroTieneElFormatoCompleto() {
         String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
 
-        assertThat(mensaje)
-                .contains("#123")
-                .contains("Ana Pérez")
-                .contains(PANEL + "/admin/pedidos/123");
+        assertThat(mensaje).isEqualTo("""
+                Pedido nuevo #123
+                Ana Pérez · retira en el local
+
+                1 x Cuaderno (Tapa dura): $ 2.000
+                2 x Lápiz: $ 500,50
+
+                Total: $ 2.500,50
+                Ver y confirmar: https://panel.romy.com.ar/admin/pedidos/123""");
     }
 
     @Test
-    void elAvisoDePedidoNuevoLlevaCadaLineaConCantidadNombreYSubtotal() {
+    void elAvisoDePedidoNuevoEmpiezaConElNumeroYSigueConElNombreDelCliente() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
+
+        assertThat(mensaje.lines().toList()).startsWith("Pedido nuevo #123", "Ana Pérez · retira en el local");
+    }
+
+    @Test
+    void elAvisoDePedidoNuevoLlevaCadaLineaConCantidadNombreYSubtotalSinRayasLargas() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
+
+        assertThat(mensaje.lines().toList())
+                .contains("1 x Cuaderno (Tapa dura): $ 2.000")
+                .contains("2 x Lápiz: $ 500,50");
+        assertThat(mensaje).doesNotContain("×").doesNotContain("—").doesNotContain("–");
+    }
+
+    @Test
+    void elAvisoDePedidoNuevoSeparaLasLineasDelEncabezadoYDelTotalConUnRenglonEnBlanco() {
         String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
 
         assertThat(mensaje)
-                .contains("1 × Cuaderno (Tapa dura) — $ 2.000")
-                .contains("2 × Lápiz — $ 500,50");
+                .contains("Ana Pérez · retira en el local\n\n1 x Cuaderno")
+                .contains("2 x Lápiz: $ 500,50\n\nTotal:");
+    }
+
+    @Test
+    void elAvisoDePedidoNuevoCierraConElEnlaceParaVerYConfirmar() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
+
+        assertThat(mensaje).endsWith("\nVer y confirmar: " + PANEL + "/admin/pedidos/123");
     }
 
     @Test
@@ -71,24 +100,49 @@ class MensajeDeTelegramUtilTest {
         Pedido pedido = pedido(FormaDeEntrega.RETIRO);
         pedido.setTotal(new BigDecimal("2500.00"));
 
-        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido, PANEL)).contains("$ 2.500").doesNotContain("$ 2.500,");
+        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido, PANEL).lines().toList())
+                .contains("Total: $ 2.500");
     }
 
     @Test
     void elAvisoDePedidoNuevoLlevaElTotalConDecimalesCuandoLosHay() {
-        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.ENVIO), PANEL)).contains("$ 4.000,50");
+        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.ENVIO), PANEL).lines().toList())
+                .contains("Total: $ 4.000,50");
     }
 
     @Test
-    void conRetiroElAvisoDiceRetiroEnElLocal() {
-        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL))
-                .contains("Entrega: retiro en el local");
+    void conRetiroLaSegundaLineaDiceQueRetiraEnElLocalYNoHayLineaDeEnvio() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.RETIRO), PANEL);
+
+        assertThat(mensaje.lines().toList().get(1)).isEqualTo("Ana Pérez · retira en el local");
+        assertThat(mensaje).doesNotContain("Envío:").doesNotContain("Entrega:");
     }
 
     @Test
-    void conEnvioElAvisoDiceEnvio() {
-        assertThat(MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.ENVIO), PANEL))
-                .contains("Entrega: envío");
+    void conEnvioLaSegundaLineaDiceEnvioADomicilio() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.ENVIO), PANEL);
+
+        assertThat(mensaje.lines().toList().get(1)).isEqualTo("Ana Pérez · envío a domicilio");
+        assertThat(mensaje).doesNotContain("Entrega:");
+    }
+
+    @Test
+    void conEnvioConCostoLaLineaDeEnvioVaJustoAntesDelTotal() {
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido(FormaDeEntrega.ENVIO), PANEL);
+
+        assertThat(mensaje).contains("Envío: $ 1.500\nTotal: $ 4.000,50");
+    }
+
+    @Test
+    void conEnvioSinCostoNoHayLineaDeEnvio() {
+        Pedido pedido = pedido(FormaDeEntrega.ENVIO);
+        pedido.setCostoDeEnvio(BigDecimal.ZERO);
+        pedido.setTotal(new BigDecimal("2500.50"));
+
+        String mensaje = MensajeDeTelegramUtil.pedidoNuevo(pedido, PANEL);
+
+        assertThat(mensaje.lines().toList().get(1)).isEqualTo("Ana Pérez · envío a domicilio");
+        assertThat(mensaje).doesNotContain("Envío:");
     }
 
     @Test
@@ -98,12 +152,31 @@ class MensajeDeTelegramUtilTest {
     }
 
     @Test
-    void elAvisoDePedidoPagadoDiceQueElPedidoEstaPagadoYEnlazaAlPanel() {
+    void elAvisoDePedidoPagadoEmpiezaDiciendoQueElPedidoEstaPagado() {
+        String mensaje = MensajeDeTelegramUtil.pedidoPagado(pedido(FormaDeEntrega.ENVIO), PANEL);
+
+        assertThat(mensaje.lines().toList().getFirst()).isEqualTo("Pedido #123 pagado");
+    }
+
+    @Test
+    void elAvisoDePedidoPagadoCierraConElEnlaceParaVerElPedido() {
         String mensaje = MensajeDeTelegramUtil.pedidoPagado(pedido(FormaDeEntrega.ENVIO), PANEL);
 
         assertThat(mensaje)
-                .contains("Pedido #123 pagado")
-                .contains(PANEL + "/admin/pedidos/123");
+                .endsWith("\nVer el pedido: " + PANEL + "/admin/pedidos/123")
+                .doesNotContain("Ver y confirmar");
+    }
+
+    @Test
+    void elAvisoDePedidoPagadoLlevaLasLineasElEnvioYElTotalConElFormatoNuevo() {
+        String mensaje = MensajeDeTelegramUtil.pedidoPagado(pedido(FormaDeEntrega.ENVIO), PANEL);
+
+        assertThat(mensaje.lines().toList())
+                .contains("Ana Pérez · envío a domicilio")
+                .contains("1 x Cuaderno (Tapa dura): $ 2.000")
+                .contains("2 x Lápiz: $ 500,50")
+                .contains("Envío: $ 1.500")
+                .contains("Total: $ 4.000,50");
     }
 
     @Test

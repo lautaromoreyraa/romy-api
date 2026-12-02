@@ -15,7 +15,8 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                config.getCurrency());
+                config.getCurrency(),
+                config.getDireccion());
     }
 
     @Override
@@ -25,6 +26,7 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
                 config.getCurrency(),
-                config.getMargenPorcentaje());
+                config.getMargenPorcentaje(),
+                config.getDireccion());
     }
 }
