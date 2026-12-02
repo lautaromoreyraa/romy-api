@@ -1,5 +1,6 @@
 package com.catalogo.api.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -9,6 +10,8 @@ import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.service.businessConfig.BusinessConfigService;
 import com.catalogo.api.service.jwt.JwtService;
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,5 +50,21 @@ class BusinessConfigControllerTest {
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    void laConfiguracionPublicaNoExponeElMargen() throws Exception {
+        when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS"));
+
+        mockMvc.perform(get("/api/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.margenPorcentaje").doesNotExist());
+    }
+
+    @Test
+    void laRespuestaPublicaNoTieneUnCampoParaElMargen() {
+        assertThat(Arrays.stream(BusinessConfigResponse.class.getRecordComponents()).map(RecordComponent::getName))
+                .noneMatch(nombre -> nombre.toLowerCase().contains("margen"));
     }
 }

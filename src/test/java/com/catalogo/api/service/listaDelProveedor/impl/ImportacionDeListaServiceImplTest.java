@@ -1,0 +1,350 @@
+package com.catalogo.api.service.listaDelProveedor.impl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.catalogo.api.domain.ImportacionDeLista;
+import com.catalogo.api.dto.response.ImportacionDeListaResponse;
+import com.catalogo.api.dto.response.SubidaDeListaResponse;
+import com.catalogo.api.enumeration.EstadoDeImportacion;
+import com.catalogo.api.exception.ConflictException;
+import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
+import com.catalogo.api.fixture.RelojDePrueba;
+import com.catalogo.api.repository.ImportacionDeListaRepository;
+import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
+import java.io.InputStream;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class ImportacionDeListaServiceImplTest {
+
+    private static final String YA_HAY_UNA_EN_PROCESO = "Ya se está procesando una lista. Esperá a que termine.";
+    private static final String ERROR_GENERICO = "No se pudo procesar la lista. Probá de nuevo.";
+    private static final Instant INICIO = Instant.parse("2026-12-01T12:00:00Z");
+    private static final byte[] ARCHIVO = {1, 2, 3, 4};
+
+    @Mock
+    private ImportacionDeListaRepository repositorio;
+
+    @Mock
+    private ListaDelProveedorService lista;
+
+    private final Map<Long, ImportacionDeLista> guardadas = new TreeMap<>();
+    private final AtomicLong secuencia = new AtomicLong();
+    private final List<Runnable> pendientes = new ArrayList<>();
+    private final RelojDePrueba reloj = new RelojDePrueba(INICIO);
+    private ListAppender<ILoggingEvent> registro;
+
+    @BeforeEach
+    void setUp() {
+        when(repositorio.save(any(ImportacionDeLista.class))).thenAnswer(invocation -> guardar(invocation.getArgument(0)));
+        when(repositorio.saveAndFlush(any(ImportacionDeLista.class)))
+                .thenAnswer(invocation -> guardar(invocation.getArgument(0)));
+        when(repositorio.findById(any())).thenAnswer(invocation ->
+                Optional.ofNullable(guardadas.get((Long) invocation.getArgument(0))).map(ImportacionDeListaServiceImplTest::copia));
+        when(repositorio.findAll()).thenAnswer(invocation ->
+                guardadas.values().stream().map(ImportacionDeListaServiceImplTest::copia).toList());
+        when(repositorio.findFirstByOrderByIdDesc()).thenAnswer(invocation -> guardadas.values().stream()
+                .max(Comparator.comparing(ImportacionDeLista::getId))
+                .map(ImportacionDeListaServiceImplTest::copia));
+        when(repositorio.existsByEstado(any())).thenAnswer(invocation -> guardadas.values().stream()
+                .anyMatch(importacion -> importacion.getEstado() == invocation.getArgument(0)));
+
+        registro = new ListAppender<>();
+        registro.start();
+        logger().addAppender(registro);
+    }
+
+    @AfterEach
+    void tearDown() {
+        logger().detachAppender(registro);
+    }
+
+    private static Logger logger() {
+        return (Logger) LoggerFactory.getLogger(ImportacionDeListaServiceImpl.class);
+    }
+
+    private ImportacionDeLista guardar(ImportacionDeLista importacion) {
+        if (importacion.getId() == null) {
+            importacion.setId(secuencia.incrementAndGet());
+        }
+        guardadas.put(importacion.getId(), copia(importacion));
+        return importacion;
+    }
+
+    private static ImportacionDeLista copia(ImportacionDeLista original) {
+        ImportacionDeLista copia = new ImportacionDeLista();
+        copia.setId(original.getId());
+        copia.setEstado(original.getEstado());
+        copia.setIniciadaEn(original.getIniciadaEn());
+        copia.setTerminadaEn(original.getTerminadaEn());
+        copia.setArticulosEnLista(original.getArticulosEnLista());
+        copia.setPreciosActualizados(original.getPreciosActualizados());
+        copia.setPreciosSinCambios(original.getPreciosSinCambios());
+        copia.setProductosFueraDeLaLista(original.getProductosFueraDeLaLista());
+        copia.setFilasInvalidas(original.getFilasInvalidas());
+        copia.setError(original.getError());
+        return copia;
+    }
+
+    private void yaHabia(EstadoDeImportacion estado) {
+        ImportacionDeLista importacion = new ImportacionDeLista();
+        importacion.setEstado(estado);
+        importacion.setIniciadaEn(INICIO.minus(Duration.ofMinutes(1)));
+        guardar(importacion);
+    }
+
+    private ImportacionDeListaServiceImpl servicio(Executor ejecutor) {
+        return new ImportacionDeListaServiceImpl(repositorio, lista, ejecutor, reloj);
+    }
+
+    private ImportacionDeListaServiceImpl servicioQueProcesaEnElActo() {
+        return servicio(Runnable::run);
+    }
+
+    private ImportacionDeListaServiceImpl servicioQueDejaElProcesamientoPendiente() {
+        return servicio(pendientes::add);
+    }
+
+    private void procesarLoPendiente() {
+        List<Runnable> tareas = List.copyOf(pendientes);
+        pendientes.clear();
+        tareas.forEach(Runnable::run);
+    }
+
+    @Test
+    void iniciarGuardaLaImportacionEnProcesoYLaDevuelveSinEsperarElProcesamiento() {
+        ImportacionDeListaResponse respuesta = servicioQueDejaElProcesamientoPendiente().iniciar(ARCHIVO);
+
+        assertThat(respuesta.id()).isNotNull();
+        assertThat(respuesta.estado()).isEqualTo(EstadoDeImportacion.EN_PROCESO);
+        assertThat(respuesta.iniciadaEn()).isEqualTo(INICIO);
+        assertThat(respuesta.terminadaEn()).isNull();
+        assertThat(respuesta.resultado()).isNull();
+        assertThat(respuesta.error()).isNull();
+        assertThat(guardadas.get(respuesta.id()).getEstado()).isEqualTo(EstadoDeImportacion.EN_PROCESO);
+        assertThat(pendientes).hasSize(1);
+        verify(lista, never()).subir(any());
+    }
+
+    @Test
+    void laListaSeLeeEnElEjecutorConElContenidoDelArchivoRecibido() {
+        AtomicReference<byte[]> leido = new AtomicReference<>();
+        when(lista.subir(any())).thenAnswer(invocation -> {
+            leido.set(((InputStream) invocation.getArgument(0)).readAllBytes());
+            return new SubidaDeListaResponse(1, 0, 0, 0, List.of());
+        });
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+        servicio.iniciar(ARCHIVO);
+
+        procesarLoPendiente();
+
+        assertThat(leido.get()).isEqualTo(ARCHIVO);
+    }
+
+    @Test
+    void unaListaProcesadaQuedaTerminadaConElResultadoYLaHoraDeFin() {
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(1520, 37, 4, 2, List.of(11, 15)));
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+        ImportacionDeListaResponse iniciada = servicio.iniciar(ARCHIVO);
+        reloj.avanzar(Duration.ofMinutes(3));
+
+        procesarLoPendiente();
+
+        ImportacionDeListaResponse ultima = servicio.ultima().orElseThrow();
+        assertThat(ultima.id()).isEqualTo(iniciada.id());
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.TERMINADA);
+        assertThat(ultima.iniciadaEn()).isEqualTo(INICIO);
+        assertThat(ultima.terminadaEn()).isEqualTo(INICIO.plus(Duration.ofMinutes(3)));
+        assertThat(ultima.resultado()).isEqualTo(new SubidaDeListaResponse(1520, 37, 4, 2, List.of(11, 15)));
+        assertThat(ultima.error()).isNull();
+    }
+
+    @Test
+    void unaListaTerminadaSinFilasInvalidasDevuelveLasFilasInvalidasVacias() {
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(3, 1, 1, 0, List.of()));
+        ImportacionDeListaServiceImpl servicio = servicioQueProcesaEnElActo();
+
+        servicio.iniciar(ARCHIVO);
+
+        assertThat(servicio.ultima().orElseThrow().resultado())
+                .isEqualTo(new SubidaDeListaResponse(3, 1, 1, 0, List.of()));
+    }
+
+    @Test
+    void unaListaInvalidaQuedaFallidaConElMensajeQueLoExplicaYSinResultado() {
+        when(lista.subir(any())).thenThrow(
+                new ListaDelProveedorInvalidaException("No se encontró la fila de títulos de la lista"));
+        ImportacionDeListaServiceImpl servicio = servicioQueProcesaEnElActo();
+
+        assertThatCode(() -> servicio.iniciar(ARCHIVO)).doesNotThrowAnyException();
+
+        ImportacionDeListaResponse ultima = servicio.ultima().orElseThrow();
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.error()).isEqualTo("No se encontró la fila de títulos de la lista");
+        assertThat(ultima.resultado()).isNull();
+    }
+
+    @Test
+    void unErrorInesperadoQuedaFallidaConUnMensajeGenericoYElDetalleVaAlLog() {
+        when(lista.subir(any())).thenThrow(new IllegalStateException("Deadlock found when trying to get lock"));
+        ImportacionDeListaServiceImpl servicio = servicioQueProcesaEnElActo();
+
+        assertThatCode(() -> servicio.iniciar(ARCHIVO)).doesNotThrowAnyException();
+
+        ImportacionDeListaResponse ultima = servicio.ultima().orElseThrow();
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.error()).isEqualTo(ERROR_GENERICO);
+        assertThat(ultima.resultado()).isNull();
+        assertThat(registro.list).anySatisfy(evento -> {
+            assertThat(evento.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(evento.getThrowableProxy()).isNotNull();
+            assertThat(evento.getThrowableProxy().getMessage()).isEqualTo("Deadlock found when trying to get lock");
+        });
+    }
+
+    @Test
+    void iniciarConOtraImportacionEnProcesoLanzaConflictoSinGuardarNiProcesarNada() {
+        yaHabia(EstadoDeImportacion.EN_PROCESO);
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+
+        assertThatThrownBy(() -> servicio.iniciar(ARCHIVO))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage(YA_HAY_UNA_EN_PROCESO);
+
+        assertThat(guardadas).hasSize(1);
+        assertThat(pendientes).isEmpty();
+        verify(lista, never()).subir(any());
+    }
+
+    @Test
+    void iniciarDespuesDeUnaTerminadaOUnaFallidaEmpiezaUnaNueva() {
+        yaHabia(EstadoDeImportacion.TERMINADA);
+        yaHabia(EstadoDeImportacion.FALLIDA);
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+
+        ImportacionDeListaResponse respuesta = servicio.iniciar(ARCHIVO);
+
+        assertThat(respuesta.estado()).isEqualTo(EstadoDeImportacion.EN_PROCESO);
+        assertThat(guardadas).hasSize(3);
+        assertThat(servicio.ultima().orElseThrow().id()).isEqualTo(respuesta.id());
+    }
+
+    @Test
+    void sinNingunaImportacionLaUltimaEsVacia() {
+        assertThat(servicioQueProcesaEnElActo().ultima()).isEmpty();
+    }
+
+    @Test
+    void laUltimaEsLaImportacionMasReciente() {
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(1, 0, 0, 0, List.of()));
+        ImportacionDeListaServiceImpl servicio = servicioQueProcesaEnElActo();
+        servicio.iniciar(ARCHIVO);
+        ImportacionDeListaResponse segunda = servicio.iniciar(ARCHIVO);
+
+        assertThat(servicio.ultima().orElseThrow().id()).isEqualTo(segunda.id());
+    }
+
+    @Test
+    void laUltimaEnProcesoNoTraeResultadoNiError() {
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+        servicio.iniciar(ARCHIVO);
+
+        ImportacionDeListaResponse ultima = servicio.ultima().orElseThrow();
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.EN_PROCESO);
+        assertThat(ultima.resultado()).isNull();
+        assertThat(ultima.error()).isNull();
+        assertThat(ultima.terminadaEn()).isNull();
+    }
+
+    @Test
+    void unaImportacionEnProcesoDeMasDeDiezMinutosSeVenceYDejaSubirOtra() {
+        ImportacionDeLista colgada = new ImportacionDeLista();
+        colgada.setEstado(EstadoDeImportacion.EN_PROCESO);
+        colgada.setIniciadaEn(INICIO.minus(Duration.ofMinutes(11)));
+        Long idColgada = guardar(colgada).getId();
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(1, 0, 0, 0, List.of()));
+
+        ImportacionDeListaResponse nueva = servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        assertThat(nueva.id()).isNotEqualTo(idColgada);
+        assertThat(guardadas.get(idColgada).getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(guardadas.get(idColgada).getError())
+                .isEqualTo("La lista tardó demasiado en procesarse. Subila de nuevo.");
+    }
+
+    @Test
+    void laUltimaVenceUnaImportacionColgadaParaQueElPanelDejeDeEsperar() {
+        ImportacionDeLista colgada = new ImportacionDeLista();
+        colgada.setEstado(EstadoDeImportacion.EN_PROCESO);
+        colgada.setIniciadaEn(INICIO.minus(Duration.ofMinutes(11)));
+        guardar(colgada);
+
+        ImportacionDeListaResponse ultima = servicio(pendientes::add).ultima().orElseThrow();
+
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+    }
+
+    @Test
+    void unErrorGraveDeLaJvmTambienDejaLaImportacionFallida() {
+        when(lista.subir(any())).thenThrow(new OutOfMemoryError("Java heap space"));
+
+        servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        ImportacionDeLista ultima = guardadas.values().iterator().next();
+        assertThat(ultima.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.getError()).isEqualTo(ERROR_GENERICO);
+    }
+
+    @Test
+    void unMensajeDeListaInvalidaMuyLargoSeRecortaAlLargoDeLaColumna() {
+        when(lista.subir(any())).thenThrow(new ListaDelProveedorInvalidaException("x".repeat(800)));
+
+        servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        ImportacionDeLista ultima = guardadas.values().iterator().next();
+        assertThat(ultima.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.getError()).hasSize(500);
+    }
+
+    @Test
+    void marcarInterrumpidasCorreSolaCuandoLaApiTerminaDeArrancar() throws NoSuchMethodException {
+        EventListener escucha = ImportacionDeListaServiceImpl.class
+                .getMethod("marcarInterrumpidas")
+                .getAnnotation(EventListener.class);
+
+        assertThat(escucha).isNotNull();
+        assertThat(escucha.value()).containsExactly(ApplicationReadyEvent.class);
+    }
+}

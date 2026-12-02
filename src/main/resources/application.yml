@@ -17,6 +17,10 @@ spring:
       max-lifetime: 1800000
       idle-timeout: 600000
       keepalive-time: 300000
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   jpa:
     open-in-view: false
     hibernate:
@@ -60,6 +64,11 @@ app:
     bloqueo: ${LOGIN_BLOQUEO:15m}
   turnstile:
     secret: ${TURNSTILE_SECRET_KEY}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    carpeta: ${CLOUDINARY_CARPETA:romy}
   admin:
     username: ${ADMIN_USERNAME}
     password-hash: ${ADMIN_PASSWORD_HASH}

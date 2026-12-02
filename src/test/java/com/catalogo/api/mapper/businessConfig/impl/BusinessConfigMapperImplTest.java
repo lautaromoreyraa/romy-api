@@ -2,8 +2,10 @@ package com.catalogo.api.mapper.businessConfig.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.domain.BusinessConfig;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
 class BusinessConfigMapperImplTest {
@@ -27,5 +29,26 @@ class BusinessConfigMapperImplTest {
                 "https://res.cloudinary.com/demo/tano-logo.png",
                 "5493624123456",
                 "ARS"));
+    }
+
+    @Test
+    void laRespuestaDelPanelCopiaLosCamposPublicosYElMargen() {
+        BusinessConfig config = BusinessConfig.builder()
+                .id(1L)
+                .name("Tano")
+                .logoUrl("https://res.cloudinary.com/demo/tano-logo.png")
+                .whatsappNumber("5493624123456")
+                .currency("ARS")
+                .margenPorcentaje(new BigDecimal("40.00"))
+                .build();
+
+        AdminBusinessConfigResponse response = mapper.toAdminResponse(config);
+
+        assertThat(response).isEqualTo(new AdminBusinessConfigResponse(
+                "Tano",
+                "https://res.cloudinary.com/demo/tano-logo.png",
+                "5493624123456",
+                "ARS",
+                new BigDecimal("40.00")));
     }
 }

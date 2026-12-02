@@ -1,12 +1,14 @@
 package com.catalogo.api.service.businessConfig.impl;
 
-import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
-import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.domain.BusinessConfig;
+import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
+import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
+import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.businessConfig.BusinessConfigMapper;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.service.businessConfig.BusinessConfigService;
+import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,29 +19,42 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
 
     private final BusinessConfigRepository businessConfigRepository;
     private final BusinessConfigMapper businessConfigMapper;
+    private final ListaDelProveedorService listaDelProveedorService;
 
     @Override
     @Transactional(readOnly = true)
     public BusinessConfigResponse getConfig() {
-        BusinessConfig config = businessConfigRepository.findFirstByOrderByIdAsc()
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Business config is not set up yet. Insert a row in business_config."));
+        return businessConfigMapper.toResponse(configGuardada());
+    }
 
-        return businessConfigMapper.toResponse(config);
+    @Override
+    @Transactional(readOnly = true)
+    public AdminBusinessConfigResponse getAdminConfig() {
+        return businessConfigMapper.toAdminResponse(configGuardada());
     }
 
     @Override
     @Transactional
-    public BusinessConfigResponse updateConfig(BusinessConfigUpdateRequest request) {
-        BusinessConfig config = businessConfigRepository.findFirstByOrderByIdAsc()
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Business config is not set up yet. Insert a row in business_config."));
+    public AdminBusinessConfigResponse updateConfig(BusinessConfigUpdateRequest request) {
+        BusinessConfig config = configGuardada();
+        boolean cambiaElMargen = config.getMargenPorcentaje() == null
+                || config.getMargenPorcentaje().compareTo(request.margenPorcentaje()) != 0;
 
         config.setName(request.name());
         config.setLogoUrl(request.logoUrl());
         config.setWhatsappNumber(request.whatsappNumber());
         config.setCurrency(request.currency());
+        config.setMargenPorcentaje(request.margenPorcentaje());
 
-        return businessConfigMapper.toResponse(config);
+        if (cambiaElMargen) {
+            listaDelProveedorService.recalcularPrecios();
+        }
+        return businessConfigMapper.toAdminResponse(config);
+    }
+
+    private BusinessConfig configGuardada() {
+        return businessConfigRepository.findFirstByOrderByIdAsc()
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Business config is not set up yet. Insert a row in business_config."));
     }
 }

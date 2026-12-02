@@ -1,5 +1,6 @@
 package com.catalogo.api.mapper.businessConfig.impl;
 
+import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.mapper.businessConfig.BusinessConfigMapper;
@@ -15,5 +16,15 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
                 config.getCurrency());
+    }
+
+    @Override
+    public AdminBusinessConfigResponse toAdminResponse(BusinessConfig config) {
+        return new AdminBusinessConfigResponse(
+                config.getName(),
+                config.getLogoUrl(),
+                config.getWhatsappNumber(),
+                config.getCurrency(),
+                config.getMargenPorcentaje());
     }
 }
