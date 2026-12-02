@@ -13,5 +13,6 @@ public record AdminProductResponse(
         Long categoryId,
         Boolean active,
         Integer displayOrder,
-        List<AdminProductVariantResponse> variants) {
+        List<AdminProductVariantResponse> variants,
+        boolean sinStock) {
 }

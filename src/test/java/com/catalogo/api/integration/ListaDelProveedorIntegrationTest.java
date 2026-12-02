@@ -489,6 +489,18 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
+    void losProductosQueCreaLaCargaDeLaListaNacenConStock() throws Exception {
+        subirListaParaBuscar();
+
+        cargar(List.of("10001", "10003"), categoria.getId())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.creados").value(2));
+
+        assertThat(productRepository.findByCodeIgnoreCase("10001").orElseThrow().isSinStock()).isFalse();
+        assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().isSinStock()).isFalse();
+    }
+
+    @Test
     void cargarConUnaCategoriaInexistenteDevuelve400SinCrearNada() throws Exception {
         subirListaParaBuscar();
         clearInvocations(fotosDeProveedor);

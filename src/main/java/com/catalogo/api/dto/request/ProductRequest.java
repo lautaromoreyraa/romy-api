@@ -17,7 +17,8 @@ public record ProductRequest(
         @NotNull @PositiveOrZero BigDecimal price,
         @NotNull Long categoryId,
         @NotNull Boolean active,
-        @Valid List<ProductVariantRequest> variants) {
+        @Valid List<ProductVariantRequest> variants,
+        Boolean sinStock) {
 
     public ProductRequest {
         if (variants == null) {

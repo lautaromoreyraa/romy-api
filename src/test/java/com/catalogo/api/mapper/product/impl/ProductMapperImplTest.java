@@ -86,4 +86,52 @@ class ProductMapperImplTest {
         assertThat(ProductRequest.class.getRecordComponents()[0].getName()).isEqualTo("code");
         assertThat(ProductRequest.class.getRecordComponents()[0].getType()).isEqualTo(String.class);
     }
+
+    @Test
+    void toResponseExponeQueElProductoEstaSinStock() {
+        Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(true).displayOrder(0).build();
+
+        assertThat(mapper.toResponse(product).sinStock()).isTrue();
+    }
+
+    @Test
+    void toAdminResponseExponeQueElProductoEstaSinStock() {
+        Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(true).displayOrder(0).build();
+
+        assertThat(mapper.toAdminResponse(product).sinStock()).isTrue();
+    }
+
+    @Test
+    void unProductoConStockSeExponeConSinStockFalseEnLasDosRespuestas() {
+        Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(false).displayOrder(0).build();
+
+        assertThat(mapper.toResponse(product).sinStock()).isFalse();
+        assertThat(mapper.toAdminResponse(product).sinStock()).isFalse();
+    }
+
+    @Test
+    void unProductoNuevoNaceConStock() {
+        Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
+
+        assertThat(product.isSinStock()).isFalse();
+    }
+
+    @Test
+    void sinStockEsElUltimoCampoBooleanoDeLasDosRespuestas() {
+        RecordComponent[] publico = ProductResponse.class.getRecordComponents();
+        RecordComponent[] admin = AdminProductResponse.class.getRecordComponents();
+
+        assertThat(publico[publico.length - 1].getName()).isEqualTo("sinStock");
+        assertThat(publico[publico.length - 1].getType()).isEqualTo(boolean.class);
+        assertThat(admin[admin.length - 1].getName()).isEqualTo("sinStock");
+        assertThat(admin[admin.length - 1].getType()).isEqualTo(boolean.class);
+    }
+
+    @Test
+    void sinStockEsElUltimoCampoDelPedidoYAdmiteNull() {
+        RecordComponent[] pedido = ProductRequest.class.getRecordComponents();
+
+        assertThat(pedido[pedido.length - 1].getName()).isEqualTo("sinStock");
+        assertThat(pedido[pedido.length - 1].getType()).isEqualTo(Boolean.class);
+    }
 }
