@@ -42,6 +42,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -119,7 +121,7 @@ class ImportacionDeListaServiceImplTest {
     private void yaHabia(EstadoDeImportacion estado) {
         ImportacionDeLista importacion = new ImportacionDeLista();
         importacion.setEstado(estado);
-        importacion.setIniciadaEn(INICIO.minus(Duration.ofHours(1)));
+        importacion.setIniciadaEn(INICIO.minus(Duration.ofMinutes(1)));
         guardar(importacion);
     }
 
@@ -284,5 +286,65 @@ class ImportacionDeListaServiceImplTest {
         assertThat(ultima.resultado()).isNull();
         assertThat(ultima.error()).isNull();
         assertThat(ultima.terminadaEn()).isNull();
+    }
+
+    @Test
+    void unaImportacionEnProcesoDeMasDeDiezMinutosSeVenceYDejaSubirOtra() {
+        ImportacionDeLista colgada = new ImportacionDeLista();
+        colgada.setEstado(EstadoDeImportacion.EN_PROCESO);
+        colgada.setIniciadaEn(INICIO.minus(Duration.ofMinutes(11)));
+        Long idColgada = guardar(colgada).getId();
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(1, 0, 0, 0, List.of()));
+
+        ImportacionDeListaResponse nueva = servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        assertThat(nueva.id()).isNotEqualTo(idColgada);
+        assertThat(guardadas.get(idColgada).getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(guardadas.get(idColgada).getError())
+                .isEqualTo("La lista tardó demasiado en procesarse. Subila de nuevo.");
+    }
+
+    @Test
+    void laUltimaVenceUnaImportacionColgadaParaQueElPanelDejeDeEsperar() {
+        ImportacionDeLista colgada = new ImportacionDeLista();
+        colgada.setEstado(EstadoDeImportacion.EN_PROCESO);
+        colgada.setIniciadaEn(INICIO.minus(Duration.ofMinutes(11)));
+        guardar(colgada);
+
+        ImportacionDeListaResponse ultima = servicio(pendientes::add).ultima().orElseThrow();
+
+        assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+    }
+
+    @Test
+    void unErrorGraveDeLaJvmTambienDejaLaImportacionFallida() {
+        when(lista.subir(any())).thenThrow(new OutOfMemoryError("Java heap space"));
+
+        servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        ImportacionDeLista ultima = guardadas.values().iterator().next();
+        assertThat(ultima.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.getError()).isEqualTo(ERROR_GENERICO);
+    }
+
+    @Test
+    void unMensajeDeListaInvalidaMuyLargoSeRecortaAlLargoDeLaColumna() {
+        when(lista.subir(any())).thenThrow(new ListaDelProveedorInvalidaException("x".repeat(800)));
+
+        servicioQueProcesaEnElActo().iniciar(ARCHIVO);
+
+        ImportacionDeLista ultima = guardadas.values().iterator().next();
+        assertThat(ultima.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(ultima.getError()).hasSize(500);
+    }
+
+    @Test
+    void marcarInterrumpidasCorreSolaCuandoLaApiTerminaDeArrancar() throws NoSuchMethodException {
+        EventListener escucha = ImportacionDeListaServiceImpl.class
+                .getMethod("marcarInterrumpidas")
+                .getAnnotation(EventListener.class);
+
+        assertThat(escucha).isNotNull();
+        assertThat(escucha.value()).containsExactly(ApplicationReadyEvent.class);
     }
 }

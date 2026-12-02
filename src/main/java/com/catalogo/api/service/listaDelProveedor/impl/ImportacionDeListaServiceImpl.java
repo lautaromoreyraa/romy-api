@@ -11,6 +11,8 @@ import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import java.io.ByteArrayInputStream;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +31,9 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     private static final String YA_HAY_UNA = "Ya se está procesando una lista. Esperá a que termine.";
     private static final String ERROR_INESPERADO = "No se pudo procesar la lista. Probá de nuevo.";
     private static final String INTERRUMPIDA = "La API se reinició mientras se procesaba la lista. Subila de nuevo.";
+    private static final String VENCIDA = "La lista tardó demasiado en procesarse. Subila de nuevo.";
+    private static final Duration TIEMPO_MAXIMO = Duration.ofMinutes(10);
+    private static final int LARGO_ERROR = 500;
 
     private final ImportacionDeListaRepository repositorio;
     private final ListaDelProveedorService lista;
@@ -49,7 +54,10 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     @Override
     public synchronized ImportacionDeListaResponse iniciar(byte[] archivo) {
         if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
-            throw new ConflictException(YA_HAY_UNA);
+            vencerLasColgadas();
+            if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
+                throw new ConflictException(YA_HAY_UNA);
+            }
         }
         ImportacionDeLista guardada = repositorio.save(ImportacionDeLista.builder()
                 .estado(EstadoDeImportacion.EN_PROCESO)
@@ -62,6 +70,7 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
 
     @Override
     public Optional<ImportacionDeListaResponse> ultima() {
+        vencerLasColgadas();
         return repositorio.findFirstByOrderByIdDesc().map(ImportacionDeListaServiceImpl::aRespuesta);
     }
 
@@ -80,11 +89,28 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         } catch (ListaDelProveedorInvalidaException e) {
             fallar(id, e.getMessage());
             return;
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             log.error("No se pudo procesar la importación de lista {}", id, e);
             fallar(id, ERROR_INESPERADO);
             return;
         }
+        try {
+            terminar(id, resultado);
+        } catch (RuntimeException e) {
+            log.error("No se pudo guardar el resultado de la importación de lista {}", id, e);
+            fallar(id, ERROR_INESPERADO);
+        }
+    }
+
+    private void vencerLasColgadas() {
+        Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
+        repositorio.findAll().stream()
+                .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
+                .filter(importacion -> importacion.getIniciadaEn() != null && importacion.getIniciadaEn().isBefore(limite))
+                .forEach(importacion -> fallar(importacion.getId(), VENCIDA));
+    }
+
+    private void terminar(Long id, SubidaDeListaResponse resultado) {
         repositorio.findById(id).ifPresent(importacion -> {
             importacion.setEstado(EstadoDeImportacion.TERMINADA);
             importacion.setTerminadaEn(reloj.instant());
@@ -100,12 +126,16 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     }
 
     private void fallar(Long id, String mensaje) {
-        repositorio.findById(id).ifPresent(importacion -> {
-            importacion.setEstado(EstadoDeImportacion.FALLIDA);
-            importacion.setTerminadaEn(reloj.instant());
-            importacion.setError(mensaje);
-            repositorio.save(importacion);
-        });
+        try {
+            repositorio.findById(id).ifPresent(importacion -> {
+                importacion.setEstado(EstadoDeImportacion.FALLIDA);
+                importacion.setTerminadaEn(reloj.instant());
+                importacion.setError(mensaje.length() > LARGO_ERROR ? mensaje.substring(0, LARGO_ERROR) : mensaje);
+                repositorio.save(importacion);
+            });
+        } catch (RuntimeException e) {
+            log.error("No se pudo marcar como fallida la importación de lista {}", id, e);
+        }
     }
 
     private static ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion) {

@@ -284,7 +284,7 @@ class ListaDelProveedorIntegrationTest {
 
     @Test
     void subirMientrasOtraListaSeProcesaDevuelve409SinGuardarNada() throws Exception {
-        enProceso(Instant.parse("2026-12-01T12:00:00Z"));
+        enProceso(Instant.now());
         long antes = importacionDeListaRepository.count();
 
         enviar(ListaDelProveedorDePrueba.delProveedor()
