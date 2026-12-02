@@ -189,6 +189,7 @@ class AdminSecurityIntegrationTest {
                         .file(new MockMultipartFile("archivo", "lista.xlsx", "application/octet-stream", new byte[] {1})))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/lista-del-proveedor")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/lista-del-proveedor/importaciones/ultima")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/admin/lista-del-proveedor/cargar")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

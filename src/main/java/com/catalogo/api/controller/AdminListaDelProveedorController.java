@@ -2,15 +2,17 @@ package com.catalogo.api.controller;
 
 import com.catalogo.api.dto.request.CargaDeArticulosRequest;
 import com.catalogo.api.dto.response.CargaDeArticulosResponse;
+import com.catalogo.api.dto.response.ImportacionDeListaResponse;
 import com.catalogo.api.dto.response.PaginaDeArticulosResponse;
-import com.catalogo.api.dto.response.SubidaDeListaResponse;
+import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.io.IOException;
-import java.io.InputStream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,12 +28,18 @@ import org.springframework.web.multipart.MultipartFile;
 public class AdminListaDelProveedorController {
 
     private final ListaDelProveedorService listaDelProveedorService;
+    private final ImportacionDeListaService importacionDeListaService;
 
     @PostMapping(consumes = "multipart/form-data")
-    public SubidaDeListaResponse subir(@RequestPart("archivo") MultipartFile archivo) throws IOException {
-        try (InputStream contenido = archivo.getInputStream()) {
-            return listaDelProveedorService.subir(contenido);
-        }
+    public ResponseEntity<ImportacionDeListaResponse> subir(@RequestPart("archivo") MultipartFile archivo) throws IOException {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(importacionDeListaService.iniciar(archivo.getBytes()));
+    }
+
+    @GetMapping("/importaciones/ultima")
+    public ResponseEntity<ImportacionDeListaResponse> ultimaImportacion() {
+        return importacionDeListaService.ultima()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping

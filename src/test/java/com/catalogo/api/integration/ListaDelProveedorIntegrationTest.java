@@ -16,19 +16,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.ArticuloDeProveedor;
 import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.ImportacionDeLista;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.enumeration.EstadoDeImportacion;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba.Formato;
 import com.catalogo.api.repository.ArticuloDeProveedorRepository;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
+import com.catalogo.api.repository.ImportacionDeListaRepository;
 import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
 import com.catalogo.api.service.foto.FotosDeProveedorService;
+import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -61,6 +67,8 @@ import tools.jackson.databind.ObjectMapper;
 class ListaDelProveedorIntegrationTest {
 
     private static final String RUTA = "/api/admin/lista-del-proveedor";
+    private static final String ERROR_GENERICO = "No se pudo procesar la lista. Probá de nuevo.";
+    private static final Duration ESPERA_MAXIMA = Duration.ofSeconds(20);
     private static final String FOTO_A_MANO = "https://res.cloudinary.com/romy/image/upload/a-mano.jpg";
 
     @Autowired
@@ -85,6 +93,12 @@ class ListaDelProveedorIntegrationTest {
     private BusinessConfigRepository businessConfigRepository;
 
     @Autowired
+    private ImportacionDeListaRepository importacionDeListaRepository;
+
+    @Autowired
+    private ImportacionDeListaService importacionDeListaService;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     private Category categoria;
@@ -92,6 +106,7 @@ class ListaDelProveedorIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        importacionDeListaRepository.deleteAll();
         productRepository.deleteAll();
         articuloDeProveedorRepository.deleteAll();
         margen("40");
@@ -105,24 +120,28 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
-    void subirActualizaElPrecioPublicoDeLosProductosDeLaListaYDevuelveElResumen() throws Exception {
+    void subirActualizaElPrecioPublicoDeLosProductosDeLaListaYDejaElResumenEnLaImportacion() throws Exception {
         Product boligrafo = guardar("Bolígrafo", "33754", "1000.00", null);
         Product lapiz = guardar("Lápiz", "33755", "14000.00", FOTO_A_MANO);
         Product ajeno = guardar("Ajeno", "88888", "500.00", null);
 
-        subir(ListaDelProveedorDePrueba.delProveedor()
+        JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "**BOLIGRAFO PARKER", "3501179316109", "$ 25.155,90")
                 .articulo(33755, "LAPIZ", "3501179316110", 10000.00)
                 .articulo("50000", "GOMA", "3501179316111", "$ 300,00")
-                .articulo("ABC", "CODIGO RARO", "3501179316112", "$ 300,00"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.articulosEnLista").value(3))
-                .andExpect(jsonPath("$.preciosActualizados").value(1))
-                .andExpect(jsonPath("$.preciosSinCambios").value(1))
-                .andExpect(jsonPath("$.productosFueraDeLaLista").value(1))
-                .andExpect(jsonPath("$.filasInvalidas.length()").value(1))
-                .andExpect(jsonPath("$.filasInvalidas[0]").value(11))
-                .andExpect(jsonPath("$.fotosEnCola").value(1));
+                .articulo("ABC", "CODIGO RARO", "3501179316112", "$ 300,00"));
+
+        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacion.path("terminadaEn").isMissingNode() || importacion.path("terminadaEn").isNull()).isFalse();
+        assertThat(importacion.path("error").isMissingNode() || importacion.path("error").isNull()).isTrue();
+        JsonNode resultado = importacion.get("resultado");
+        assertThat(resultado.get("articulosEnLista").asInt()).isEqualTo(3);
+        assertThat(resultado.get("preciosActualizados").asInt()).isEqualTo(1);
+        assertThat(resultado.get("preciosSinCambios").asInt()).isEqualTo(1);
+        assertThat(resultado.get("productosFueraDeLaLista").asInt()).isEqualTo(1);
+        assertThat(resultado.get("filasInvalidas").size()).isEqualTo(1);
+        assertThat(resultado.get("filasInvalidas").get(0).asInt()).isEqualTo(11);
+        assertThat(resultado.has("fotosEnCola")).isFalse();
 
         assertThat(precioDe(boligrafo)).isEqualByComparingTo("35218.00");
         assertThat(precioDe(lapiz)).isEqualByComparingTo("14000.00");
@@ -130,13 +149,27 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
+    void subirResponde202ConLaImportacionYLaGuarda() throws Exception {
+        MvcResult respuesta = enviar(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("33754", "BOLIGRAFO", "1", "$ 1.000,00").bytes())
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.iniciadaEn").isNotEmpty())
+                .andReturn();
+        long id = objectMapper.readTree(respuesta.getResponse().getContentAsString()).get("id").asLong();
+
+        assertThat(esperarQueTermine(id).get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacionDeListaRepository.findById(id)).isPresent();
+    }
+
+    @Test
     void subirNoTocaLasVariantesNiLosProductosSinCodigo() throws Exception {
         Product boligrafo = guardar("Bolígrafo", "33754", "1000.00", null);
         Product sinCodigo = guardar("Sin código", null, "100.00", null);
 
-        subir(ListaDelProveedorDePrueba.delProveedor()
+        assertThat(subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 1.000,00"))
-                .andExpect(status().isOk());
+                .get("estado").asText()).isEqualTo("TERMINADA");
 
         Product recargado = productRepository.findByIdWithVariants(boligrafo.getId()).orElseThrow();
         assertThat(recargado.getPrice()).isEqualByComparingTo("1400.00");
@@ -148,9 +181,9 @@ class ListaDelProveedorIntegrationTest {
     @ParameterizedTest
     @EnumSource(Formato.class)
     void subirGuardaCadaArticuloDeLaListaConSusDatos(Formato formato) throws Exception {
-        subir(ListaDelProveedorDePrueba.delProveedor(formato)
+        assertThat(subir(ListaDelProveedorDePrueba.delProveedor(formato)
                 .articulo(33754, "**BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB", 3501179316109L, "$ 25.155,90"))
-                .andExpect(status().isOk());
+                .get("estado").asText()).isEqualTo("TERMINADA");
 
         ArticuloDeProveedor articulo = articuloDeProveedorRepository.findById("33754").orElseThrow();
         assertThat(articulo.getDescripcion()).isEqualTo("BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB");
@@ -162,13 +195,11 @@ class ListaDelProveedorIntegrationTest {
     void subirReemplazaLaListaGuardadaPorLaNueva() throws Exception {
         subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("10001", "VIEJO", "1", "$ 100,00")
-                .articulo("10002", "SIGUE", "2", "$ 200,00"))
-                .andExpect(status().isOk());
+                .articulo("10002", "SIGUE", "2", "$ 200,00"));
 
         subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("10002", "SIGUE CON OTRO PRECIO", "2", "$ 250,00")
-                .articulo("10003", "NUEVO", "3", "$ 300,00"))
-                .andExpect(status().isOk());
+                .articulo("10003", "NUEVO", "3", "$ 300,00"));
 
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
@@ -179,36 +210,35 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
-    void subirEncolaLasFotosDeLosProductosDeLaListaSinFotoAunqueSuPrecioNoCambie() throws Exception {
+    void subirLaListaNoEncolaFotosAunqueHayaProductosDeLaListaSinFoto() throws Exception {
         guardar("Lápiz sin foto", "33755", "14000.00", null);
         guardar("Bolígrafo con foto", "33754", "1000.00", FOTO_A_MANO);
         guardar("Ajeno sin foto", "88888", "500.00", null);
 
-        subir(ListaDelProveedorDePrueba.delProveedor()
+        JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "BOLIGRAFO", "1", "$ 25.155,90")
                 .articulo("33755", "LAPIZ", "2", "$ 10.000,00")
-                .articulo("50000", "GOMA", "3", "$ 300,00"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fotosEnCola").value(1));
+                .articulo("50000", "GOMA", "3", "$ 300,00"));
 
-        assertThat(codigosEncolados()).containsExactly("33755");
+        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacion.get("resultado").has("fotosEnCola")).isFalse();
+        assertThat(codigosEncolados()).isEmpty();
     }
 
     @Test
-    void unaListaSinFilaDeTitulosDevuelve400YNoCambiaNada() throws Exception {
+    void unaListaSinFilaDeTitulosQuedaFallidaConSuMensajeYNoCambiaNada() throws Exception {
         Product boligrafo = guardar("Bolígrafo", "33754", "1000.00", null);
         subir(ListaDelProveedorDePrueba.delProveedor()
-                .articulo("33754", "BOLIGRAFO", "1", "$ 25.155,90"))
-                .andExpect(status().isOk());
+                .articulo("33754", "BOLIGRAFO", "1", "$ 25.155,90"));
 
-        subir(ListaDelProveedorDePrueba.vacia(Formato.XLSX)
+        JsonNode importacion = subir(ListaDelProveedorDePrueba.vacia(Formato.XLSX)
                 .fila("Código", "Descripcion", "Precio")
                 .fila("33754", "BOLIGRAFO OTRO", "$ 99.999,00")
-                .fila("40000", "NUEVO", "$ 10,00"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").isNotEmpty());
+                .fila("40000", "NUEVO", "$ 10,00"));
 
+        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
+        assertThat(importacion.path("resultado").isMissingNode() || importacion.path("resultado").isNull()).isTrue();
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
                 .containsExactly("33754");
@@ -218,19 +248,18 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
-    void unaListaSinNingunaFilaValidaDevuelve400YNoCambiaNada() throws Exception {
+    void unaListaSinNingunaFilaValidaQuedaFallidaYNoCambiaNada() throws Exception {
         Product boligrafo = guardar("Bolígrafo", "33754", "1000.00", null);
         subir(ListaDelProveedorDePrueba.delProveedor()
-                .articulo("33754", "BOLIGRAFO", "1", "$ 25.155,90"))
-                .andExpect(status().isOk());
+                .articulo("33754", "BOLIGRAFO", "1", "$ 25.155,90"));
         clearInvocations(fotosDeProveedor);
 
-        subir(ListaDelProveedorDePrueba.delProveedor()
+        JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("ABC", "CODIGO RARO", "1", "$ 100,00")
-                .articulo("33754", "SIN PRECIO", "2", "consultar"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").isNotEmpty());
+                .articulo("33754", "SIN PRECIO", "2", "consultar"));
 
+        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
                 .containsExactly("33754");
@@ -239,13 +268,95 @@ class ListaDelProveedorIntegrationTest {
     }
 
     @Test
-    void unArchivoQueNoEsUnExcelDevuelve400() throws Exception {
-        mockMvc.perform(multipart(RUTA)
+    void unArchivoQueNoEsUnExcelQuedaFallidoConElMensajeQueLoExplica() throws Exception {
+        MvcResult respuesta = mockMvc.perform(multipart(RUTA)
                         .file(new MockMultipartFile("archivo", "lista.csv", "text/csv",
                                 "Código,Precio c/ IVA\n33754,100\n".getBytes(StandardCharsets.UTF_8)))
                         .header("Authorization", "Bearer " + token))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").isNotEmpty());
+                .andExpect(status().isAccepted())
+                .andReturn();
+        long id = objectMapper.readTree(respuesta.getResponse().getContentAsString()).get("id").asLong();
+
+        JsonNode importacion = esperarQueTermine(id);
+        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
+    }
+
+    @Test
+    void subirMientrasOtraListaSeProcesaDevuelve409SinGuardarNada() throws Exception {
+        enProceso(Instant.parse("2026-12-01T12:00:00Z"));
+        long antes = importacionDeListaRepository.count();
+
+        enviar(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("33754", "BOLIGRAFO", "1", "$ 1.000,00").bytes())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Ya se está procesando una lista. Esperá a que termine."));
+
+        assertThat(importacionDeListaRepository.count()).isEqualTo(antes);
+        assertThat(articuloDeProveedorRepository.count()).isZero();
+    }
+
+    @Test
+    void sinNingunaImportacionLaUltimaDevuelve204() throws Exception {
+        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        assertThat(resultado.getResponse().getContentAsString()).isEmpty();
+    }
+
+    @Test
+    void laUltimaImportacionEsLaMasReciente() throws Exception {
+        long primera = subir(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("10001", "UNO", "1", "$ 100,00")).get("id").asLong();
+        long segunda = subir(ListaDelProveedorDePrueba.vacia(Formato.XLSX)
+                .fila("nada que ver")).get("id").asLong();
+
+        JsonNode ultima = ultima();
+        assertThat(segunda).isNotEqualTo(primera);
+        assertThat(ultima.get("id").asLong()).isEqualTo(segunda);
+        assertThat(ultima.get("estado").asText()).isEqualTo("FALLIDA");
+    }
+
+    @Test
+    void alArrancarUnaImportacionQueQuedoEnProcesoPasaAFallidaYLasDemasNoCambian() throws Exception {
+        ImportacionDeLista terminada = new ImportacionDeLista();
+        terminada.setEstado(EstadoDeImportacion.TERMINADA);
+        terminada.setIniciadaEn(Instant.parse("2026-11-30T10:00:00Z"));
+        terminada.setTerminadaEn(Instant.parse("2026-11-30T10:01:00Z"));
+        terminada.setArticulosEnLista(3);
+        terminada.setPreciosActualizados(1);
+        terminada.setPreciosSinCambios(1);
+        terminada.setProductosFueraDeLaLista(0);
+        terminada.setFilasInvalidas("11");
+        terminada = importacionDeListaRepository.save(terminada);
+        ImportacionDeLista interrumpida = enProceso(Instant.parse("2026-12-01T12:00:00Z"));
+
+        importacionDeListaService.marcarInterrumpidas();
+
+        ImportacionDeLista despues = importacionDeListaRepository.findById(interrumpida.getId()).orElseThrow();
+        assertThat(despues.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(despues.getError()).isEqualTo("La API se reinició mientras se procesaba la lista. Subila de nuevo.");
+        ImportacionDeLista intacta = importacionDeListaRepository.findById(terminada.getId()).orElseThrow();
+        assertThat(intacta.getEstado()).isEqualTo(EstadoDeImportacion.TERMINADA);
+        assertThat(intacta.getError()).isNull();
+        assertThat(importacionDeListaRepository.existsByEstado(EstadoDeImportacion.EN_PROCESO)).isFalse();
+
+        JsonNode ultima = ultima();
+        assertThat(ultima.get("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(ultima.get("error").asText())
+                .isEqualTo("La API se reinició mientras se procesaba la lista. Subila de nuevo.");
+    }
+
+    @Test
+    void despuesDeMarcarLaInterrumpidaSePuedeSubirOtraLista() throws Exception {
+        enProceso(Instant.parse("2026-12-01T12:00:00Z"));
+        importacionDeListaService.marcarInterrumpidas();
+
+        assertThat(subir(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("10001", "UNO", "1", "$ 100,00")).get("estado").asText()).isEqualTo("TERMINADA");
     }
 
     @Test
@@ -427,20 +538,55 @@ class ListaDelProveedorIntegrationTest {
     }
 
     private void subirListaParaBuscar() throws Exception {
-        subir(ListaDelProveedorDePrueba.delProveedor()
+        JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("10003", "CUADERNO ÉXITO AZUL", "7790000000035", "$ 2.000,00")
                 .articulo("10001", "**BOLIGRAFO BIC AZUL", "7790000000011", "$ 1.000,00")
                 .articulo("10005", "LAPIZ NEGRO", "7790000000059", "$ 300,00")
                 .articulo("10002", "BOLIGRAFO BIC ROJO", "7790000000028", "$ 1.000,00")
-                .articulo("10004", "ADHESIVO VINILICO", "7790000000042", "$ 500,00"))
-                .andExpect(status().isOk());
+                .articulo("10004", "ADHESIVO VINILICO", "7790000000042", "$ 500,00"));
+        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
     }
 
-    private ResultActions subir(ListaDelProveedorDePrueba lista) throws Exception {
+    private ResultActions enviar(byte[] contenido) throws Exception {
         return mockMvc.perform(multipart(RUTA)
                 .file(new MockMultipartFile("archivo", "lista.xlsx",
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", lista.bytes()))
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido))
                 .header("Authorization", "Bearer " + token));
+    }
+
+    private JsonNode subir(ListaDelProveedorDePrueba lista) throws Exception {
+        MvcResult respuesta = enviar(lista.bytes())
+                .andExpect(status().isAccepted())
+                .andReturn();
+        long id = objectMapper.readTree(respuesta.getResponse().getContentAsString()).get("id").asLong();
+        return esperarQueTermine(id);
+    }
+
+    private JsonNode esperarQueTermine(long id) throws Exception {
+        long limite = System.nanoTime() + ESPERA_MAXIMA.toNanos();
+        while (true) {
+            JsonNode ultima = ultima();
+            if (ultima.get("id").asLong() == id && !"EN_PROCESO".equals(ultima.get("estado").asText())) {
+                return ultima;
+            }
+            assertThat(System.nanoTime()).as("la importación %d sigue en proceso", id).isLessThan(limite);
+            Thread.sleep(50);
+        }
+    }
+
+    private JsonNode ultima() throws Exception {
+        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(resultado.getResponse().getContentAsString());
+    }
+
+    private ImportacionDeLista enProceso(Instant iniciadaEn) {
+        ImportacionDeLista importacion = new ImportacionDeLista();
+        importacion.setEstado(EstadoDeImportacion.EN_PROCESO);
+        importacion.setIniciadaEn(iniciadaEn);
+        return importacionDeListaRepository.save(importacion);
     }
 
     private JsonNode buscar(String texto, int pagina, int tamanio) throws Exception {

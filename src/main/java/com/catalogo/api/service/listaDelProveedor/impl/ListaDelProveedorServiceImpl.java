@@ -68,7 +68,6 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
         int actualizados = 0;
         int sinCambios = 0;
         int fuera = 0;
-        List<String> sinFoto = new ArrayList<>();
         for (Product producto : productRepository.findByCodeIsNotNull()) {
             String codigo = producto.getCode().strip();
             BigDecimal precioConIva = precios.get(codigo);
@@ -83,13 +82,9 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
             } else {
                 sinCambios++;
             }
-            if (producto.getImageUrl() == null || producto.getImageUrl().isBlank()) {
-                sinFoto.add(codigo);
-            }
         }
-        int fotos = sinFoto.isEmpty() ? 0 : fotosDeProveedor.encolar(sinFoto);
         return new SubidaDeListaResponse(lectura.filas().size(), actualizados, sinCambios, fuera,
-                lectura.filasInvalidas(), fotos);
+                lectura.filasInvalidas());
     }
 
     @Override

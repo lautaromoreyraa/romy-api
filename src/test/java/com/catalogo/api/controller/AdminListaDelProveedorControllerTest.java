@@ -17,16 +17,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.dto.request.CargaDeArticulosRequest;
 import com.catalogo.api.dto.response.ArticuloDeProveedorResponse;
 import com.catalogo.api.dto.response.CargaDeArticulosResponse;
+import com.catalogo.api.dto.response.ImportacionDeListaResponse;
 import com.catalogo.api.dto.response.PaginaDeArticulosResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
+import com.catalogo.api.enumeration.EstadoDeImportacion;
+import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
-import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
 import com.catalogo.api.service.jwt.JwtService;
+import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
-import java.io.InputStream;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -38,18 +41,23 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 @WebMvcTest(AdminListaDelProveedorController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class AdminListaDelProveedorControllerTest {
 
     private static final String RUTA = "/api/admin/lista-del-proveedor";
+    private static final Instant INICIO = Instant.parse("2026-12-01T12:00:00Z");
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private ListaDelProveedorService listaDelProveedorService;
+
+    @MockitoBean
+    private ImportacionDeListaService importacionDeListaService;
 
     @MockitoBean
     private JwtService jwtService;
@@ -60,45 +68,90 @@ class AdminListaDelProveedorControllerTest {
     }
 
     @Test
-    void subirLaListaDevuelve200ConElResumen() throws Exception {
-        when(listaDelProveedorService.subir(any())).thenReturn(
-                new SubidaDeListaResponse(1520, 37, 4, 2, List.of(9, 15), 12));
+    void subirLaListaDevuelve202ConLaImportacionEnProceso() throws Exception {
+        when(importacionDeListaService.iniciar(any())).thenReturn(new ImportacionDeListaResponse(
+                5L, EstadoDeImportacion.EN_PROCESO, INICIO, null, null, null));
 
         mockMvc.perform(multipart(RUTA).file(archivo(new byte[] {1, 2, 3})))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.articulosEnLista").value(1520))
-                .andExpect(jsonPath("$.preciosActualizados").value(37))
-                .andExpect(jsonPath("$.preciosSinCambios").value(4))
-                .andExpect(jsonPath("$.productosFueraDeLaLista").value(2))
-                .andExpect(jsonPath("$.filasInvalidas[0]").value(9))
-                .andExpect(jsonPath("$.filasInvalidas[1]").value(15))
-                .andExpect(jsonPath("$.fotosEnCola").value(12));
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.estado").value("EN_PROCESO"))
+                .andExpect(jsonPath("$.iniciadaEn").value("2026-12-01T12:00:00Z"))
+                .andExpect(jsonPath("$.terminadaEn").doesNotExist())
+                .andExpect(jsonPath("$.resultado").doesNotExist())
+                .andExpect(jsonPath("$.error").doesNotExist());
     }
 
     @Test
-    void subirLaListaLePasaAlServicioElContenidoDelCampoArchivo() throws Exception {
+    void subirLaListaLePasaALaImportacionElContenidoDelCampoArchivoSinProcesarloEnElPedido() throws Exception {
         byte[] contenido = {10, 20, 30, 40};
-        AtomicReference<byte[]> recibido = new AtomicReference<>();
-        when(listaDelProveedorService.subir(any())).thenAnswer(invocation -> {
-            recibido.set(((InputStream) invocation.getArgument(0)).readAllBytes());
-            return new SubidaDeListaResponse(1, 0, 0, 0, List.of(), 0);
-        });
+        when(importacionDeListaService.iniciar(any())).thenReturn(new ImportacionDeListaResponse(
+                1L, EstadoDeImportacion.EN_PROCESO, INICIO, null, null, null));
 
         mockMvc.perform(multipart(RUTA).file(archivo(contenido)))
-                .andExpect(status().isOk());
+                .andExpect(status().isAccepted());
 
-        assertThat(recibido.get()).isEqualTo(contenido);
+        ArgumentCaptor<byte[]> recibido = ArgumentCaptor.forClass(byte[].class);
+        verify(importacionDeListaService).iniciar(recibido.capture());
+        assertThat(recibido.getValue()).isEqualTo(contenido);
+        verify(listaDelProveedorService, never()).subir(any());
     }
 
     @Test
-    void unaListaInvalidaDevuelve400ConElMensajeQueLoExplica() throws Exception {
-        when(listaDelProveedorService.subir(any())).thenThrow(
-                new ListaDelProveedorInvalidaException("No se encontró la fila de títulos de la lista"));
+    void subirLaListaMientrasOtraSeProcesaDevuelve409ConElMensajeQueLoExplica() throws Exception {
+        when(importacionDeListaService.iniciar(any())).thenThrow(
+                new ConflictException("Ya se está procesando una lista. Esperá a que termine."));
 
         mockMvc.perform(multipart(RUTA).file(archivo(new byte[] {1})))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("No se encontró la fila de títulos de la lista"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Ya se está procesando una lista. Esperá a que termine."));
+    }
+
+    @Test
+    void laUltimaImportacionTerminadaDevuelve200ConElResumenSinFotos() throws Exception {
+        when(importacionDeListaService.ultima()).thenReturn(Optional.of(new ImportacionDeListaResponse(
+                8L, EstadoDeImportacion.TERMINADA, INICIO, INICIO.plusSeconds(90),
+                new SubidaDeListaResponse(1520, 37, 4, 2, List.of(9, 15)), null)));
+
+        mockMvc.perform(get(RUTA + "/importaciones/ultima"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(8))
+                .andExpect(jsonPath("$.estado").value("TERMINADA"))
+                .andExpect(jsonPath("$.iniciadaEn").value("2026-12-01T12:00:00Z"))
+                .andExpect(jsonPath("$.terminadaEn").value("2026-12-01T12:01:30Z"))
+                .andExpect(jsonPath("$.resultado.articulosEnLista").value(1520))
+                .andExpect(jsonPath("$.resultado.preciosActualizados").value(37))
+                .andExpect(jsonPath("$.resultado.preciosSinCambios").value(4))
+                .andExpect(jsonPath("$.resultado.productosFueraDeLaLista").value(2))
+                .andExpect(jsonPath("$.resultado.filasInvalidas[0]").value(9))
+                .andExpect(jsonPath("$.resultado.filasInvalidas[1]").value(15))
+                .andExpect(jsonPath("$.resultado.fotosEnCola").doesNotExist())
+                .andExpect(jsonPath("$.error").doesNotExist());
+    }
+
+    @Test
+    void laUltimaImportacionFallidaDevuelve200ConElError() throws Exception {
+        when(importacionDeListaService.ultima()).thenReturn(Optional.of(new ImportacionDeListaResponse(
+                9L, EstadoDeImportacion.FALLIDA, INICIO, INICIO.plusSeconds(5), null,
+                "No se encontró la fila de títulos de la lista")));
+
+        mockMvc.perform(get(RUTA + "/importaciones/ultima"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("FALLIDA"))
+                .andExpect(jsonPath("$.resultado").doesNotExist())
+                .andExpect(jsonPath("$.error").value("No se encontró la fila de títulos de la lista"));
+    }
+
+    @Test
+    void sinNingunaImportacionLaUltimaDevuelve204SinCuerpo() throws Exception {
+        when(importacionDeListaService.ultima()).thenReturn(Optional.empty());
+
+        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        assertThat(resultado.getResponse().getContentAsString()).isEmpty();
     }
 
     @Test

@@ -7,6 +7,5 @@ public record SubidaDeListaResponse(
         int preciosActualizados,
         int preciosSinCambios,
         int productosFueraDeLaLista,
-        List<Integer> filasInvalidas,
-        int fotosEnCola) {
+        List<Integer> filasInvalidas) {
 }
