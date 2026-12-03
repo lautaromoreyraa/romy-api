@@ -51,7 +51,7 @@ class AdminBusinessConfigControllerTest {
     private static AdminBusinessConfigResponse respuesta(String margen) {
         return new AdminBusinessConfigResponse(
                 "Tano", "https://res.cloudinary.com/demo/logo.png", "5493624123456", "ARS", new BigDecimal(margen),
-                "Av. 9 de Julio 1234, Resistencia");
+                "Av. 9 de Julio 1234, Resistencia", null, null, null, null);
     }
 
     private static String cuerpoConDireccion(String direccionJson) {
@@ -254,5 +254,30 @@ class AdminBusinessConfigControllerTest {
                 .andExpect(jsonPath("$.fieldErrors.direccion").exists());
 
         verify(businessConfigService, never()).updateConfig(any());
+    }
+
+    private static String cuerpoCon(String campo, String valorJson) {
+        return VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": 40, \"" + campo + "\": " + valorJson);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"localidad, 100", "provincia, 100", "horarios, 300"})
+    void actualizarAceptaElLargoMaximoDeLocalidadProvinciaYHorarios(String campo, int largo) throws Exception {
+        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("40"));
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoCon(campo, "\"" + "a".repeat(largo) + "\"")))
+                .andExpect(status().isOk());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"localidad, 101", "provincia, 101", "horarios, 301"})
+    void actualizarRechazaLocalidadProvinciaYHorariosDeMasLargo(String campo, int largo) throws Exception {
+        mockMvc.perform(put("/api/admin/business-config")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoCon(campo, "\"" + "a".repeat(largo) + "\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors." + campo).exists());
     }
 }
