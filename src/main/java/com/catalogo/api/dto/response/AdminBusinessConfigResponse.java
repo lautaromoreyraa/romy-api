@@ -7,5 +7,6 @@ public record AdminBusinessConfigResponse(
         String logoUrl,
         String whatsappNumber,
         String currency,
-        BigDecimal margenPorcentaje) {
+        BigDecimal margenPorcentaje,
+        String direccion) {
 }

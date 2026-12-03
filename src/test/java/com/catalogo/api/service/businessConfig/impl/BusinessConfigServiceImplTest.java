@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -34,6 +36,8 @@ class BusinessConfigServiceImplTest {
     private ListaDelProveedorService listaDelProveedorService;
 
     private BusinessConfigServiceImpl businessConfigService;
+
+    private static final String DIRECCION = "Av. 9 de Julio 1234, Resistencia";
 
     @BeforeEach
     void setUp() {
@@ -49,12 +53,19 @@ class BusinessConfigServiceImplTest {
                 .whatsappNumber("5493624123456")
                 .currency("ARS")
                 .margenPorcentaje(new BigDecimal(margen))
+                .direccion(DIRECCION)
                 .build();
     }
 
     private static BusinessConfigUpdateRequest pedidoConMargen(String margen) {
         return new BusinessConfigUpdateRequest(
-                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal(margen));
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal(margen), null);
+    }
+
+    private static BusinessConfigUpdateRequest pedidoConDireccion(String direccion) {
+        return new BusinessConfigUpdateRequest(
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal("40"),
+                direccion);
     }
 
     @Test
@@ -66,6 +77,7 @@ class BusinessConfigServiceImplTest {
         assertThat(response.name()).isEqualTo("Tano");
         assertThat(response.whatsappNumber()).isEqualTo("5493624123456");
         assertThat(response.currency()).isEqualTo("ARS");
+        assertThat(response.direccion()).isEqualTo(DIRECCION);
     }
 
     @Test
@@ -105,7 +117,8 @@ class BusinessConfigServiceImplTest {
                 "https://res.cloudinary.com/demo/new-logo.png",
                 "5493624000000",
                 "USD",
-                new BigDecimal("40")));
+                new BigDecimal("40"),
+                "Güemes 456, Resistencia"));
 
         assertThat(response.name()).isEqualTo("Tano Pizzas");
         assertThat(response.whatsappNumber()).isEqualTo("5493624000000");
@@ -113,6 +126,8 @@ class BusinessConfigServiceImplTest {
         assertThat(response.margenPorcentaje()).isEqualByComparingTo("40");
         assertThat(existing.getName()).isEqualTo("Tano Pizzas");
         assertThat(existing.getMargenPorcentaje()).isEqualByComparingTo("40");
+        assertThat(response.direccion()).isEqualTo("Güemes 456, Resistencia");
+        assertThat(existing.getDireccion()).isEqualTo("Güemes 456, Resistencia");
     }
 
     @Test
@@ -138,5 +153,55 @@ class BusinessConfigServiceImplTest {
 
         verify(listaDelProveedorService).recalcularPrecios();
         assertThat(margenAlRecalcular.get()).isEqualByComparingTo("45");
+    }
+
+    @Test
+    void laConfiguracionDelPanelIncluyeLaDireccion() {
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(configConMargen("40")));
+
+        assertThat(businessConfigService.getAdminConfig().direccion()).isEqualTo(DIRECCION);
+    }
+
+    @Test
+    void actualizarConUnaDireccionNuevaLaGuarda() {
+        BusinessConfig existing = configConMargen("40");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        AdminBusinessConfigResponse response = businessConfigService.updateConfig(pedidoConDireccion("Güemes 456"));
+
+        assertThat(existing.getDireccion()).isEqualTo("Güemes 456");
+        assertThat(response.direccion()).isEqualTo("Güemes 456");
+    }
+
+    @Test
+    void actualizarSinDireccionConservaLaQueHabia() {
+        BusinessConfig existing = configConMargen("40");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        AdminBusinessConfigResponse response = businessConfigService.updateConfig(pedidoConDireccion(null));
+
+        assertThat(existing.getDireccion()).isEqualTo(DIRECCION);
+        assertThat(response.direccion()).isEqualTo(DIRECCION);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "   ", "\t", " \n "})
+    void actualizarConLaDireccionEnBlancoLaBorra(String enBlanco) {
+        BusinessConfig existing = configConMargen("40");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        AdminBusinessConfigResponse response = businessConfigService.updateConfig(pedidoConDireccion(enBlanco));
+
+        assertThat(existing.getDireccion()).isNull();
+        assertThat(response.direccion()).isNull();
+    }
+
+    @Test
+    void actualizarSoloLaDireccionNoRecalculaLosPrecios() {
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(configConMargen("40")));
+
+        businessConfigService.updateConfig(pedidoConDireccion("Güemes 456"));
+
+        verify(listaDelProveedorService, never()).recalcularPrecios();
     }
 }

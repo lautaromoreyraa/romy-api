@@ -20,4 +20,6 @@ public interface ProductService {
     AdminProductResponse updateProduct(Long id, ProductRequest request);
 
     void deleteProduct(Long id);
+
+    AdminProductResponse cambiarSinStock(Long id, boolean sinStock);
 }

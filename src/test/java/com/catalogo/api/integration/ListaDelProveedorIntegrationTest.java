@@ -463,14 +463,14 @@ class ListaDelProveedorIntegrationTest {
         Product creado = productRepository.findByIdWithVariants(
                 productRepository.findByCodeIgnoreCase("10001").orElseThrow().getId()).orElseThrow();
         assertThat(creado.getCode()).isEqualTo("10001");
-        assertThat(creado.getName()).isEqualTo("BOLIGRAFO BIC AZUL");
+        assertThat(creado.getName()).isEqualTo("Bolígrafo BIC Azul");
         assertThat(creado.getPrice()).isEqualByComparingTo("1400.00");
         assertThat(creado.getCategory().getId()).isEqualTo(categoria.getId());
         assertThat(creado.isActive()).isTrue();
         assertThat(creado.getDescription()).isNull();
         assertThat(creado.getVariants()).isEmpty();
         assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().getName())
-                .isEqualTo("CUADERNO ÉXITO AZUL");
+                .isEqualTo("Cuaderno Éxito Azul");
 
         Product noTocado = productRepository.findById(yaEstaba.getId()).orElseThrow();
         assertThat(noTocado.getName()).isEqualTo("Bolígrafo rojo de antes");
@@ -486,6 +486,18 @@ class ListaDelProveedorIntegrationTest {
 
         JsonNode pagina = buscar("10004", 0, 50);
         assertThat(pagina.get("articulos").get(0).get("yaCargado").asBoolean()).isTrue();
+    }
+
+    @Test
+    void losProductosQueCreaLaCargaDeLaListaNacenConStock() throws Exception {
+        subirListaParaBuscar();
+
+        cargar(List.of("10001", "10003"), categoria.getId())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.creados").value(2));
+
+        assertThat(productRepository.findByCodeIgnoreCase("10001").orElseThrow().isSinStock()).isFalse();
+        assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().isSinStock()).isFalse();
     }
 
     @Test

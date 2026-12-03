@@ -3,7 +3,9 @@ package com.catalogo.api.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -62,7 +64,7 @@ class AdminProductControllerTest {
     void getProducts_returns200WithList() throws Exception {
         when(productService.getAllProductsForAdmin()).thenReturn(List.of(
                 new AdminProductResponse(1L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0,
-                        List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true)))));
+                        List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true)), false)));
 
         mockMvc.perform(get("/api/admin/products"))
                 .andExpect(status().isOk())
@@ -73,7 +75,7 @@ class AdminProductControllerTest {
     void createProduct_returns201_whenPayloadIsValid() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
                 10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
-                List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true))));
+                List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true)), false));
 
         mockMvc.perform(post("/api/admin/products")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -86,7 +88,7 @@ class AdminProductControllerTest {
     @Test
     void createProduct_returns201_whenVariantsArrayIsEmpty() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                11L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
+                11L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of(), false));
 
         String body = """
                 {
@@ -107,7 +109,7 @@ class AdminProductControllerTest {
     @Test
     void createProduct_returns201_whenVariantsFieldIsAbsent() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                12L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of()));
+                12L, null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, 0, List.of(), false));
 
         String body = """
                 {"name": "Gaseosa", "price": 2200.00, "categoryId": 1, "active": true}""";
@@ -177,7 +179,7 @@ class AdminProductControllerTest {
     void updateProduct_returns200_whenFound() throws Exception {
         when(productService.updateProduct(eq(1L), any())).thenReturn(new AdminProductResponse(
                 1L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0,
-                List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true))));
+                List.of(new AdminProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"), true)), false));
 
         mockMvc.perform(put("/api/admin/products/1")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -219,7 +221,7 @@ class AdminProductControllerTest {
     @Test
     void crearUnProductoAceptaUnCodigoDeCincuentaCaracteres() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                10L, "A".repeat(50), "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of()));
+                10L, "A".repeat(50), "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), false));
 
         mockMvc.perform(post("/api/admin/products")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -253,7 +255,7 @@ class AdminProductControllerTest {
     @Test
     void elCodigoEsOpcionalEnElPedido() throws Exception {
         when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
-                10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of()));
+                10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), false));
 
         mockMvc.perform(post("/api/admin/products")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -279,12 +281,122 @@ class AdminProductControllerTest {
     @Test
     void elListadoDeAdministracionExponeElCodigo() throws Exception {
         when(productService.getAllProductsForAdmin()).thenReturn(List.of(
-                new AdminProductResponse(1L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of()),
-                new AdminProductResponse(2L, null, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, true, 1, List.of())));
+                new AdminProductResponse(1L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), false),
+                new AdminProductResponse(2L, null, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, true, 1, List.of(), false)));
 
         mockMvc.perform(get("/api/admin/products"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].code").value("PIZ-01"))
                 .andExpect(jsonPath("$[1].code").value(nullValue()));
+    }
+
+    @Test
+    void elInterruptorMarcaUnProductoSinStockYDevuelveElProductoActualizado() throws Exception {
+        when(productService.cambiarSinStock(1L, true)).thenReturn(new AdminProductResponse(
+                1L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), true));
+
+        mockMvc.perform(put("/api/admin/products/1/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sinStock": true}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.price").value(8000.00))
+                .andExpect(jsonPath("$.sinStock").value(true));
+
+        verify(productService).cambiarSinStock(1L, true);
+    }
+
+    @Test
+    void elInterruptorDevuelveElStockAUnProducto() throws Exception {
+        when(productService.cambiarSinStock(1L, false)).thenReturn(new AdminProductResponse(
+                1L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), false));
+
+        mockMvc.perform(put("/api/admin/products/1/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sinStock": false}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sinStock").value(false));
+
+        verify(productService).cambiarSinStock(1L, false);
+    }
+
+    @Test
+    void elInterruptorSinElCampoSinStockDevuelve400YNoLlamaAlServicio() throws Exception {
+        mockMvc.perform(put("/api/admin/products/1/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verify(productService, never()).cambiarSinStock(any(), anyBoolean());
+    }
+
+    @Test
+    void elInterruptorConSinStockNullDevuelve400YNoLlamaAlServicio() throws Exception {
+        mockMvc.perform(put("/api/admin/products/1/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sinStock": null}"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verify(productService, never()).cambiarSinStock(any(), anyBoolean());
+    }
+
+    @Test
+    void elInterruptorSobreUnProductoInexistenteDevuelve404() throws Exception {
+        when(productService.cambiarSinStock(99L, true))
+                .thenThrow(new ResourceNotFoundException("Product not found: 99"));
+
+        mockMvc.perform(put("/api/admin/products/99/sin-stock")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sinStock": true}"""))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void elListadoDeAdministracionExponeSinStock() throws Exception {
+        when(productService.getAllProductsForAdmin()).thenReturn(List.of(
+                new AdminProductResponse(1L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), true),
+                new AdminProductResponse(2L, null, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, true, 1, List.of(), false)));
+
+        mockMvc.perform(get("/api/admin/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sinStock").value(true))
+                .andExpect(jsonPath("$[1].sinStock").value(false));
+    }
+
+    @Test
+    void crearUnProductoLePasaAlServicioElSinStockDelPedido() throws Exception {
+        when(productService.createProduct(any())).thenReturn(new AdminProductResponse(
+                10L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), true));
+
+        mockMvc.perform(post("/api/admin/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.replace("\"active\": true,", "\"active\": true, \"sinStock\": true,")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sinStock").value(true));
+
+        ArgumentCaptor<ProductRequest> pedido = ArgumentCaptor.forClass(ProductRequest.class);
+        verify(productService).createProduct(pedido.capture());
+        assertThat(pedido.getValue().sinStock()).isTrue();
+    }
+
+    @Test
+    void elSinStockEsOpcionalEnElPedidoDelFormularioYLlegaNullSiNoSeManda() throws Exception {
+        when(productService.updateProduct(eq(1L), any())).thenReturn(new AdminProductResponse(
+                1L, null, "Muzzarella", "Clásica", null, new BigDecimal("8000.00"), 1L, true, 0, List.of(), true));
+
+        mockMvc.perform(put("/api/admin/products/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<ProductRequest> pedido = ArgumentCaptor.forClass(ProductRequest.class);
+        verify(productService).updateProduct(eq(1L), pedido.capture());
+        assertThat(pedido.getValue().sinStock()).isNull();
     }
 }

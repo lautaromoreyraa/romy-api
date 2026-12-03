@@ -1,6 +1,6 @@
 # romy-api
 
-API del catálogo de precios de **Librería y Mercería Romy** (Resistencia, desde 2003). El cliente entra desde la descripción del WhatsApp Business de Romy, consulta precios y manda una lista por WhatsApp. Los precios salen de una planilla de Google que Romy actualiza; productos, fotos y categorías se cargan en el panel.
+API del catálogo de precios de **Librería y Mercería Romy** (Resistencia, desde 2003). El cliente entra desde la descripción del WhatsApp Business de Romy, consulta precios y envía un pedido; la librería lo confirma en el panel y recién ahí se cobra con Mercado Pago, porque Romy no lleva stock. Los precios salen de la lista del proveedor que Romy sube al panel; productos, fotos y categorías también se cargan ahí.
 
 Es un clon de [catalogo-api](https://github.com/lautaromoreyraa/catalogo-api) y comparte su historia: todo lo que sigue describe la plantilla, que este repo usa sin cambios de código. Lo propio de Romy es el nombre del servicio, la base local (`romy_dev` en el puerto 3308) y los datos de ejemplo de `dev-seed.sql`, con los mismos códigos que la planilla modelo. Su cliente es [romy-frontend](https://github.com/lautaromoreyraa/romy-frontend).
 
@@ -18,7 +18,7 @@ Es un clon de [catalogo-api](https://github.com/lautaromoreyraa/catalogo-api) y 
 
 ```
 src/main/java/com/catalogo/api/
-├── config/        CORS
+├── config/        CORS, reloj, ejecutores de fotos, listas y avisos
 ├── controller/    HTTP: recibe, delega en un service y devuelve
 ├── domain/        entidades JPA, en singular
 ├── dto/
@@ -35,7 +35,7 @@ src/main/resources/
 ├── application-dev.yml      base local de docker-compose.yml
 ├── application-prod.yml     base de producción por variables
 └── db/
-    ├── migration/           V1…V6 de Flyway
+    ├── migration/           V1…V13 de Flyway
     └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
 
 src/test/java/com/catalogo/api/  espeja main, más fixture/ y las reglas de ArchUnit
@@ -65,14 +65,28 @@ flowchart LR
     S --> M[mapper]
     S --> R[repository]
     R --> DB[(MySQL)]
-    FE -- wa.me con el pedido --> W[WhatsApp del negocio]
+    FE -- POST /api/pedidos --> C
+    S -- preferencia y consulta de pagos --> MP[Mercado Pago]
+    MP -- POST /api/webhooks/mercadopago firmado --> C
+    S -- aviso después del commit --> TG[Telegram de la librería]
 ```
 
 **Flujo de una lectura pública:** `ProductController` → `ProductService` (filtra productos y variantes inactivos) → `ProductRepository` → `ProductMapper` → JSON.
 
 **Flujo de una escritura del panel:** el pedido pasa primero por `AccessJwtFilter` (si `ACCESS_JWT_MODE=enforce`, exige el token de Cloudflare Access) y después por `JwtAuthenticationFilter` (token propio del login). El service valida y persiste; los errores salen siempre con el mismo `ErrorResponse`.
 
-**El pedido no se persiste.** El carrito y el mensaje de WhatsApp los arma el frontend.
+**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular y exige que sea un celular argentino real según libphonenumber, sin números de relleno como seis dígitos iguales o una escalera al final (`util/TelefonoUtil`), exige con envío las coordenadas de la dirección elegida dentro del Gran Resistencia (`util/ZonaDeEnvioUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano con el número, el nombre y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado) (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NUEVO
+    NUEVO --> CONFIRMADO: confirmar
+    NUEVO --> RECHAZADO: rechazar
+    CONFIRMADO --> PAGADO: webhook aprobado
+    CONFIRMADO --> RECHAZADO: rechazar
+    CONFIRMADO --> VENCIDO: 24 h sin pagar
+    PAGADO --> ENTREGADO: entregar
+```
 
 ### Modelo
 
@@ -81,11 +95,17 @@ erDiagram
     business_config ||--o{ category : "un negocio"
     category ||--o{ product : agrupa
     product ||--o{ product_variant : "agregados opcionales"
-    business_config { string name; string logo_url; string whatsapp_number; string currency }
+    business_config { string name; string logo_url; string whatsapp_number; string currency; string direccion; decimal margen_porcentaje }
     category { string name; int sort_order; bool active }
     product { string code; string name; string description; string image_url; decimal price; bool active }
     product_variant { string name; decimal price; bool active }
+    pedido ||--|{ linea_de_pedido : "precios congelados"
+    pedido { string id_publico; string estado; string telefono; decimal costo_de_envio; decimal total; string link_de_pago }
+    linea_de_pedido { bigint producto_id; string nombre; decimal precio_unitario; int cantidad }
+    pago_de_mercado_pago { string pago_id; bigint pedido_numero; decimal monto; bool coincide }
 ```
+
+`product.sin_stock` es un sí o no que Romy marca a mano: el producto sigue en el catálogo, pero no se puede pedir. Las líneas del pedido copian nombre y precio, así que no cambian si después cambia el producto o se lo borra.
 
 `product.price` es el precio base. Las variantes son opcionales y se suman al precio base cuando el cliente las elige.
 
@@ -95,10 +115,13 @@ erDiagram
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/config` | datos del negocio |
+| GET | `/api/config` | datos públicos del negocio, con la dirección del local (sin el margen) |
 | GET | `/api/categories` | categorías activas, ordenadas |
 | GET | `/api/products` | productos activos con sus variantes activas; filtro opcional `?categoryId=` |
 | GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |
+| POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 403 sin Turnstile, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven (con envío, la dirección lleva `latitud` y `longitud` dentro del Gran Resistencia) o con el nombre del producto si está sin stock |
+| GET | `/api/pedidos/{idPublico}` | estado, líneas y total, más el link de pago si está confirmado; sin datos del cliente |
+| POST | `/api/webhooks/mercadopago` | aviso de Mercado Pago (`?data.id=&type=`, headers `x-signature` y `x-request-id`); 401 con firma inválida |
 | GET | `/actuator/health` | `UP` o `DOWN`, sin detalles |
 
 ### Panel
@@ -113,7 +136,12 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
 | GET · POST | `/api/admin/products` | lista todos con todas sus variantes · crea con sus variantes |
 | PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
+| PUT | `/api/admin/products/{id}/sin-stock` | `{sinStock}`: cambia sólo ese dato |
 | POST | `/api/admin/precios/sincronizar` | trae los precios de la planilla y devuelve qué cambió |
+| GET | `/api/admin/pedidos` | lista, con los nuevos primero; filtro opcional `?estado=` |
+| GET | `/api/admin/pedidos/{numero}` | detalle con los datos del cliente y la historia de estados |
+| POST | `/api/admin/pedidos/{numero}/confirmar` | `{lineas: [{lineaId, cantidad}], costoDeEnvio}`: crea el link de pago; 409 si no está nuevo o falta Mercado Pago, 502 si Mercado Pago falla |
+| POST | `/api/admin/pedidos/{numero}/rechazar` · `/entregar` | cambia el estado; 409 si la transición no corresponde |
 
 **Precios desde una planilla.** Cada producto puede tener un `code` único (sin distinguir mayúsculas). Si `PRECIOS_PLANILLA_URL` apunta a una planilla de Google publicada como CSV, con columnas `Código` y `Precio` (las demás se ignoran), `service/precio` la descarga, la interpreta entera y recién entonces pisa el precio base de cada producto cuyo código aparece; las variantes no se tocan. Los precios se leen como los escribe una planilla en es-AR (`$ 1.234,50`) o en en-US (`1,234.50`). El catálogo público vuelve a leerla cuando venció la vigencia y, si Google no responde, sigue con los precios de la base. El panel la fuerza con `POST /api/admin/precios/sincronizar`, que devuelve los precios actualizados y sin cambios, los códigos que no tiene ningún producto y las filas para revisar. La descarga sigue redirecciones y tiene tope de 5 segundos y 2 MB.
 
@@ -148,6 +176,10 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `PRECIOS_PLANILLA_VIGENCIA` | cada cuánto el catálogo vuelve a leer la planilla; default `5m` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | cuenta de Cloudinary para las fotos del proveedor. Vacías, no se copian fotos |
 | `CLOUDINARY_CARPETA` | carpeta de las fotos en Cloudinary; default `romy` |
+| `MP_ACCESS_TOKEN` | access token de la aplicación de Mercado Pago de la librería. Vacío, no se puede confirmar un pedido |
+| `MP_WEBHOOK_SECRET` | clave secreta de los webhooks de Mercado Pago. Vacía, todo aviso da 401 |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | bot y chat que reciben los avisos de pedidos. Vacíos, no se avisa |
+| `APP_SITIO_URL`, `APP_PANEL_URL`, `APP_API_URL` | direcciones públicas del sitio (vuelta de Mercado Pago), del panel (enlace del aviso) y de la API (webhook) |
 
 `.env.example` muestra la forma; el `.env` local lo carga `spring-dotenv` y nunca se versiona. El hash de la contraseña se genera en la máquina, sin mandarla a ningún sitio:
 

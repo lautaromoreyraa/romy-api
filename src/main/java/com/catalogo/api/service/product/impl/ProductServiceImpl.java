@@ -77,6 +77,7 @@ public class ProductServiceImpl implements ProductService {
                 .imageUrl(request.imageUrl())
                 .price(request.price())
                 .active(request.active())
+                .sinStock(Boolean.TRUE.equals(request.sinStock()))
                 .displayOrder(nextOrder)
                 .build();
 
@@ -102,6 +103,9 @@ public class ProductServiceImpl implements ProductService {
         product.setImageUrl(request.imageUrl());
         product.setPrice(request.price());
         product.setActive(request.active());
+        if (request.sinStock() != null) {
+            product.setSinStock(request.sinStock());
+        }
 
         reconcileVariants(product, request.variants());
 
@@ -114,6 +118,15 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
         productRepository.delete(product);
+    }
+
+    @Override
+    @Transactional
+    public AdminProductResponse cambiarSinStock(Long id, boolean sinStock) {
+        Product product = productRepository.findByIdWithVariants(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
+        product.setSinStock(sinStock);
+        return productMapper.toAdminResponse(product);
     }
 
     private static String normalizarCodigo(String code) {

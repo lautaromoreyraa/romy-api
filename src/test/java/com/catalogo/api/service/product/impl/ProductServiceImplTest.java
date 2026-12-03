@@ -171,7 +171,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "Napolitana", "Con albahaca", null, new BigDecimal("9000.00"), 1L, true,
-                List.of(new ProductVariantRequest(null, "Extra queso", new BigDecimal("800.00"), true)));
+                List.of(new ProductVariantRequest(null, "Extra queso", new BigDecimal("800.00"), true)), null);
 
         AdminProductResponse response = productService.createProduct(request);
 
@@ -188,7 +188,7 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ProductRequest request = new ProductRequest(
-                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of());
+                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of(), null);
 
         AdminProductResponse response = productService.createProduct(request);
 
@@ -202,7 +202,7 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ProductRequest request = new ProductRequest(
-                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of());
+                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of(), null);
 
         AdminProductResponse response = productService.createProduct(request);
 
@@ -217,7 +217,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         ProductRequest request = new ProductRequest(
-                null, "Muzzarella actualizada", null, null, BigDecimal.TEN, 1L, true, List.of());
+                null, "Muzzarella actualizada", null, null, BigDecimal.TEN, 1L, true, List.of(), null);
 
         AdminProductResponse response = productService.updateProduct(1L, request);
 
@@ -234,7 +234,7 @@ class ProductServiceImplTest {
         });
 
         ProductRequest request = new ProductRequest(
-                null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, List.of());
+                null, "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, List.of(), null);
 
         AdminProductResponse response = productService.createProduct(request);
 
@@ -248,7 +248,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "X", null, null, BigDecimal.TEN, 999L, true,
-                List.of(new ProductVariantRequest(null, "Extra", BigDecimal.ONE, true)));
+                List.of(new ProductVariantRequest(null, "Extra", BigDecimal.ONE, true)), null);
 
         assertThatThrownBy(() -> productService.createProduct(request))
                 .isInstanceOf(InvalidReferenceException.class);
@@ -260,7 +260,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "X", null, null, BigDecimal.TEN, 1L, true,
-                List.of(new ProductVariantRequest(null, "Extra", BigDecimal.ONE, true)));
+                List.of(new ProductVariantRequest(null, "Extra", BigDecimal.ONE, true)), null);
 
         assertThatThrownBy(() -> productService.updateProduct(99L, request))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -275,7 +275,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "X", null, null, BigDecimal.TEN, 999L, true,
-                List.of(new ProductVariantRequest(100L, "Extra", BigDecimal.ONE, true)));
+                List.of(new ProductVariantRequest(100L, "Extra", BigDecimal.ONE, true)), null);
 
         assertThatThrownBy(() -> productService.updateProduct(1L, request))
                 .isInstanceOf(InvalidReferenceException.class);
@@ -290,7 +290,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true,
-                List.of(new ProductVariantRequest(100L, "Extra queso XL", new BigDecimal("1200.00"), true)));
+                List.of(new ProductVariantRequest(100L, "Extra queso XL", new BigDecimal("1200.00"), true)), null);
 
         AdminProductResponse response = productService.updateProduct(1L, request);
 
@@ -314,7 +314,7 @@ class ProductServiceImplTest {
                 List.of(
                         new ProductVariantRequest(100L, "Tapa reforzada premium", new BigDecimal("500.00"), true),
                         new ProductVariantRequest(null, "Hojas rayadas", new BigDecimal("300.00"), true)
-                        ));
+                        ), null);
 
         AdminProductResponse response = productService.updateProduct(1L, request);
 
@@ -336,7 +336,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         ProductRequest request = new ProductRequest(
-                null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of());
+                null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of(), null);
 
         AdminProductResponse response = productService.updateProduct(1L, request);
 
@@ -352,7 +352,7 @@ class ProductServiceImplTest {
 
         ProductRequest request = new ProductRequest(
                 null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true,
-                List.of(new ProductVariantRequest(999L, "Bogus", BigDecimal.ONE, true)));
+                List.of(new ProductVariantRequest(999L, "Bogus", BigDecimal.ONE, true)), null);
 
         assertThatThrownBy(() -> productService.updateProduct(1L, request))
                 .isInstanceOf(InvalidReferenceException.class);
@@ -423,7 +423,7 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         productService.createProduct(new ProductRequest(
-                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of()));
+                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of(), null));
 
         verifyNoInteractions(sincronizacionDePreciosService);
     }
@@ -435,7 +435,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         productService.updateProduct(1L, new ProductRequest(
-                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of()));
+                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
 
         verifyNoInteractions(sincronizacionDePreciosService);
     }
@@ -456,7 +456,7 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AdminProductResponse response = productService.createProduct(new ProductRequest(
-                "  PIZ-01  ", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of()));
+                "  PIZ-01  ", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of(), null));
 
         ArgumentCaptor<Product> guardado = ArgumentCaptor.forClass(Product.class);
         verify(productRepository).save(guardado.capture());
@@ -472,7 +472,7 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AdminProductResponse response = productService.createProduct(new ProductRequest(
-                codigo, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of()));
+                codigo, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of(), null));
 
         ArgumentCaptor<Product> guardado = ArgumentCaptor.forClass(Product.class);
         verify(productRepository).save(guardado.capture());
@@ -487,7 +487,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
-                " PIZ-07 ", "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of()));
+                " PIZ-07 ", "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
 
         assertThat(product.getCode()).isEqualTo("PIZ-07");
         assertThat(response.code()).isEqualTo("PIZ-07");
@@ -501,7 +501,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         productService.updateProduct(1L, new ProductRequest(
-                "   ", "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of()));
+                "   ", "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
 
         assertThat(product.getCode()).isNull();
     }
@@ -515,7 +515,7 @@ class ProductServiceImplTest {
         lenient().when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         ProductRequest request = new ProductRequest(
-                "  piz-01 ", "Otra muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of());
+                "  piz-01 ", "Otra muzzarella", null, null, new BigDecimal("8000.00"), 1L, true, List.of(), null);
 
         assertThatThrownBy(() -> productService.createProduct(request))
                 .isInstanceOf(ConflictException.class);
@@ -534,7 +534,7 @@ class ProductServiceImplTest {
         lenient().when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         ProductRequest request = new ProductRequest(
-                "Piz-01", "Fugazza", null, null, BigDecimal.TEN, 1L, true, List.of());
+                "Piz-01", "Fugazza", null, null, BigDecimal.TEN, 1L, true, List.of(), null);
 
         assertThatThrownBy(() -> productService.updateProduct(1L, request))
                 .isInstanceOf(ConflictException.class);
@@ -550,7 +550,7 @@ class ProductServiceImplTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
 
         AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
-                " piz-01 ", "Muzzarella grande", null, null, BigDecimal.TEN, 1L, true, List.of()));
+                " piz-01 ", "Muzzarella grande", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
 
         assertThat(response.name()).isEqualTo("Muzzarella grande");
         assertThat(product.getCode()).isEqualToIgnoringCase("PIZ-01");
@@ -565,9 +565,184 @@ class ProductServiceImplTest {
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         AdminProductResponse response = productService.createProduct(new ProductRequest(
-                "", "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, List.of()));
+                "", "Gaseosa", null, null, new BigDecimal("2200.00"), 1L, true, List.of(), null));
 
         assertThat(response.code()).isNull();
+    }
+
+    @Test
+    void crearUnProductoSinMandarSinStockLoCreaConStock() {
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminProductResponse response = productService.createProduct(new ProductRequest(
+                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of(), null));
+
+        ArgumentCaptor<Product> guardado = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).save(guardado.capture());
+        assertThat(guardado.getValue().isSinStock()).isFalse();
+        assertThat(response.sinStock()).isFalse();
+    }
+
+    @Test
+    void crearUnProductoMarcadoSinStockLoGuardaSinStock() {
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+        when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        AdminProductResponse response = productService.createProduct(new ProductRequest(
+                null, "Napolitana", null, null, new BigDecimal("9000.00"), 1L, true, List.of(), true));
+
+        ArgumentCaptor<Product> guardado = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).save(guardado.capture());
+        assertThat(guardado.getValue().isSinStock()).isTrue();
+        assertThat(response.sinStock()).isTrue();
+    }
+
+    @Test
+    void editarUnProductoSinMandarSinStockConservaQueEstabaSinStock() {
+        Product product = productWithVariants(List.of());
+        product.setSinStock(true);
+        when(productRepository.findByIdWithVariants(1L)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+
+        AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
+                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
+
+        assertThat(product.isSinStock()).isTrue();
+        assertThat(response.sinStock()).isTrue();
+    }
+
+    @Test
+    void editarUnProductoSinMandarSinStockConservaQueTeniaStock() {
+        Product product = productWithVariants(List.of());
+        when(productRepository.findByIdWithVariants(1L)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+
+        AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
+                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), null));
+
+        assertThat(product.isSinStock()).isFalse();
+        assertThat(response.sinStock()).isFalse();
+    }
+
+    @Test
+    void editarUnProductoConSinStockFalseLeDevuelveElStock() {
+        Product product = productWithVariants(List.of());
+        product.setSinStock(true);
+        when(productRepository.findByIdWithVariants(1L)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+
+        AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
+                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), false));
+
+        assertThat(product.isSinStock()).isFalse();
+        assertThat(response.sinStock()).isFalse();
+    }
+
+    @Test
+    void editarUnProductoConSinStockTrueLoMarcaSinStock() {
+        Product product = productWithVariants(List.of());
+        when(productRepository.findByIdWithVariants(1L)).thenReturn(Optional.of(product));
+        when(categoryRepository.findById(1L)).thenReturn(Optional.of(PIZZAS));
+
+        AdminProductResponse response = productService.updateProduct(1L, new ProductRequest(
+                null, "Muzzarella", null, null, BigDecimal.TEN, 1L, true, List.of(), true));
+
+        assertThat(product.isSinStock()).isTrue();
+        assertThat(response.sinStock()).isTrue();
+    }
+
+    @Test
+    void elInterruptorMarcaSinStockYDevuelveElProductoActualizado() {
+        Product product = productoParaElInterruptor();
+
+        AdminProductResponse response = productService.cambiarSinStock(1L, true);
+
+        assertThat(product.isSinStock()).isTrue();
+        assertThat(response.id()).isEqualTo(1L);
+        assertThat(response.sinStock()).isTrue();
+    }
+
+    @Test
+    void elInterruptorLeDevuelveElStockAUnProductoSinStock() {
+        Product product = productoParaElInterruptor();
+        product.setSinStock(true);
+
+        AdminProductResponse response = productService.cambiarSinStock(1L, false);
+
+        assertThat(product.isSinStock()).isFalse();
+        assertThat(response.sinStock()).isFalse();
+    }
+
+    @Test
+    void elInterruptorNoTocaPrecioVariantesNiNingunOtroCampo() {
+        Product product = productoParaElInterruptor();
+
+        AdminProductResponse response = productService.cambiarSinStock(1L, true);
+
+        assertThat(product.getCode()).isEqualTo("PIZ-01");
+        assertThat(product.getName()).isEqualTo("Producto");
+        assertThat(product.getDescription()).isEqualTo("Clásica");
+        assertThat(product.getImageUrl()).isEqualTo("https://img/muzza.png");
+        assertThat(product.getPrice()).isEqualByComparingTo("8000.00");
+        assertThat(product.getCategory()).isSameAs(PIZZAS);
+        assertThat(product.isActive()).isTrue();
+        assertThat(product.getDisplayOrder()).isEqualTo(3);
+        assertThat(product.getVariants()).hasSize(1);
+        assertThat(product.getVariants().get(0).getId()).isEqualTo(100L);
+        assertThat(product.getVariants().get(0).getName()).isEqualTo("Extra queso");
+        assertThat(product.getVariants().get(0).getPrice()).isEqualByComparingTo("800.00");
+        assertThat(product.getVariants().get(0).isActive()).isTrue();
+        assertThat(response.price()).isEqualByComparingTo("8000.00");
+        assertThat(response.variants()).extracting(AdminProductVariantResponse::id).containsExactly(100L);
+        verify(productRepository, never()).delete(any(Product.class));
+        verifyNoInteractions(categoryRepository);
+    }
+
+    @Test
+    void elInterruptorSobreUnProductoInexistenteLanzaNoEncontrado() {
+        lenient().when(productRepository.findById(99L)).thenReturn(Optional.empty());
+        lenient().when(productRepository.findByIdWithVariants(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> productService.cambiarSinStock(99L, true))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void elCatalogoPublicoIncluyeLosProductosSinStockMarcadosComoTales() {
+        Product sinStock = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(true).displayOrder(0).build();
+        Product conStock = Product.builder().id(11L).category(PIZZAS).name("Fugazza").price(new BigDecimal("8500.00")).active(true).displayOrder(1).build();
+        when(productRepository.findActiveWithVariants(null)).thenReturn(List.of(sinStock, conStock));
+
+        List<ProductResponse> result = productService.getProducts(null);
+
+        assertThat(result).extracting(ProductResponse::id).containsExactly(10L, 11L);
+        assertThat(result).extracting(ProductResponse::sinStock).containsExactly(true, false);
+    }
+
+    @Test
+    void elDetalleDelCatalogoPublicoDevuelveUnProductoSinStock() {
+        Product sinStock = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(true).displayOrder(0).build();
+        when(productRepository.findActiveByIdWithVariants(10L)).thenReturn(Optional.of(sinStock));
+
+        ProductResponse result = productService.getProduct(10L);
+
+        assertThat(result.sinStock()).isTrue();
+    }
+
+    private Product productoParaElInterruptor() {
+        Product product = productWithVariants(new ArrayList<>(List.of(
+                ProductVariant.builder().id(100L).name("Extra queso").price(new BigDecimal("800.00")).active(true).build())));
+        product.setCode("PIZ-01");
+        product.setDescription("Clásica");
+        product.setImageUrl("https://img/muzza.png");
+        product.setPrice(new BigDecimal("8000.00"));
+        product.setDisplayOrder(3);
+        lenient().when(productRepository.findById(1L)).thenReturn(Optional.of(product));
+        lenient().when(productRepository.findByIdWithVariants(1L)).thenReturn(Optional.of(product));
+        lenient().when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(productRepository.saveAndFlush(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return product;
     }
 
     private void codigosExistentes(Product... existentes) {

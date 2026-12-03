@@ -1,6 +1,7 @@
 package com.catalogo.api.controller;
 
 import com.catalogo.api.dto.request.ProductRequest;
+import com.catalogo.api.dto.request.SinStockRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.service.product.ProductService;
 import jakarta.validation.Valid;
@@ -38,6 +39,11 @@ public class AdminProductController {
     @PutMapping("/{id}")
     public AdminProductResponse updateProduct(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
         return productService.updateProduct(id, request);
+    }
+
+    @PutMapping("/{id}/sin-stock")
+    public AdminProductResponse cambiarSinStock(@PathVariable Long id, @Valid @RequestBody SinStockRequest request) {
+        return productService.cambiarSinStock(id, request.sinStock());
     }
 
     @DeleteMapping("/{id}")
