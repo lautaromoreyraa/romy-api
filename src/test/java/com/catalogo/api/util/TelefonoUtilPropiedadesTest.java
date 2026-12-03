@@ -2,7 +2,9 @@ package com.catalogo.api.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
@@ -19,16 +21,59 @@ class TelefonoUtilPropiedadesTest {
         }
     }
 
+    private static final List<BiFunction<String, String, String>> FORMATOS = List.of(
+            (caracteristica, numero) -> caracteristica + numero,
+            (caracteristica, numero) -> "0" + caracteristica + " " + numero,
+            (caracteristica, numero) -> "0" + caracteristica + " 15 " + numero,
+            (caracteristica, numero) -> caracteristica + "15" + numero,
+            (caracteristica, numero) -> "+54 9 " + caracteristica + "-" + numero,
+            (caracteristica, numero) -> "+54 " + caracteristica + " " + numero,
+            (caracteristica, numero) -> "0054 9 (" + caracteristica + ") " + numero);
+
     @Provide
     Arbitrary<Celular> celulares() {
-        return Arbitraries.integers().between(2, 4).flatMap(largo -> {
-            Arbitrary<String> caracteristica = Combinators.combine(
-                            Arbitraries.chars().range('1', '3'),
-                            Arbitraries.strings().numeric().ofLength(largo - 1))
-                    .as((primero, resto) -> primero + resto);
-            Arbitrary<String> numero = Arbitraries.strings().numeric().ofLength(10 - largo);
-            return Combinators.combine(caracteristica, numero).as(Celular::new);
-        });
+        return Arbitraries.of(
+                new Celular("362", "4123456"),
+                new Celular("362", "4582937"),
+                new Celular("362", "5491736"),
+                new Celular("362", "4987123"),
+                new Celular("379", "4256718"),
+                new Celular("379", "4826153"),
+                new Celular("379", "4582613"),
+                new Celular("11", "58234917"),
+                new Celular("11", "67293854"),
+                new Celular("11", "45872391"),
+                new Celular("351", "6234987"),
+                new Celular("351", "7394826"),
+                new Celular("351", "6482937"),
+                new Celular("341", "6723845"),
+                new Celular("341", "5738264"),
+                new Celular("341", "6592847"),
+                new Celular("3756", "412345"));
+    }
+
+    @Provide
+    Arbitrary<Celular> rellenosDeSeisIguales() {
+        Arbitrary<String> comienzo = Arbitraries.of("3624", "3794", "1158", "3516", "3416");
+        Arbitrary<Character> digito = Arbitraries.chars().range('0', '9');
+        return Combinators.combine(comienzo, digito)
+                .as((inicio, repetido) -> new Celular(
+                        inicio.substring(0, inicio.startsWith("11") ? 2 : 3),
+                        inicio.substring(inicio.startsWith("11") ? 2 : 3) + String.valueOf(repetido).repeat(6)));
+    }
+
+    @Provide
+    Arbitrary<Celular> escalerasDeSiete() {
+        Arbitrary<String> escalera = Arbitraries.of(
+                "1234567", "2345678", "3456789", "9876543", "8765432", "7654321");
+        Arbitrary<String> comienzo = Arbitraries.of("5", "4");
+        return Combinators.combine(comienzo, escalera)
+                .as((inicio, digitos) -> new Celular("11", inicio + digitos));
+    }
+
+    @Provide
+    Arbitrary<BiFunction<String, String, String>> formatos() {
+        return Arbitraries.of(FORMATOS);
     }
 
     @Provide
@@ -51,15 +96,41 @@ class TelefonoUtilPropiedadesTest {
     }
 
     @Property(tries = 1000)
-    void unCelularValidoQuedaNormalizadoEscritoComoSeaQueSeEscriba(@ForAll("celulares") Celular celular) {
-        String esperado = "549" + celular.diezDigitos();
+    void todoResultadoNoTerminaEnSeisDigitosIgualesNiEnUnaEscaleraDeSiete(
+            @ForAll("textosCualesquiera") String texto) {
+        Optional<String> normalizado = TelefonoUtil.normalizar(texto);
 
-        assertThat(TelefonoUtil.normalizar(celular.diezDigitos())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar("0" + celular.caracteristica() + " " + celular.numero())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar("0" + celular.caracteristica() + " 15 " + celular.numero())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar(celular.caracteristica() + "15" + celular.numero())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar("+54 9 " + celular.caracteristica() + "-" + celular.numero())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar("+54 " + celular.caracteristica() + " " + celular.numero())).contains(esperado);
-        assertThat(TelefonoUtil.normalizar("0054 9 (" + celular.caracteristica() + ") " + celular.numero())).contains(esperado);
+        normalizado.ifPresent(telefono -> {
+            assertThat(telefono).doesNotMatch(".*(\\d)\\1{5}");
+            assertThat(List.of("1234567", "2345678", "3456789", "9876543", "8765432", "7654321"))
+                    .noneMatch(telefono::endsWith);
+        });
+    }
+
+    @Property(tries = 300)
+    void unCelularRealQuedaNormalizadoEscritoComoSeaQueSeEscriba(
+            @ForAll("celulares") Celular celular,
+            @ForAll("formatos") BiFunction<String, String, String> formato) {
+        String escrito = formato.apply(celular.caracteristica(), celular.numero());
+
+        assertThat(TelefonoUtil.normalizar(escrito)).contains("549" + celular.diezDigitos());
+    }
+
+    @Property(tries = 300)
+    void unRellenoDeSeisDigitosIgualesDaVacioEscritoComoSeaQueSeEscriba(
+            @ForAll("rellenosDeSeisIguales") Celular relleno,
+            @ForAll("formatos") BiFunction<String, String, String> formato) {
+        String escrito = formato.apply(relleno.caracteristica(), relleno.numero());
+
+        assertThat(TelefonoUtil.normalizar(escrito)).isEmpty();
+    }
+
+    @Property(tries = 300)
+    void unaEscaleraDeSieteDigitosDaVacioEscritaComoSeaQueSeEscriba(
+            @ForAll("escalerasDeSiete") Celular escalera,
+            @ForAll("formatos") BiFunction<String, String, String> formato) {
+        String escrito = formato.apply(escalera.caracteristica(), escalera.numero());
+
+        assertThat(TelefonoUtil.normalizar(escrito)).isEmpty();
     }
 }
