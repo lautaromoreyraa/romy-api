@@ -373,6 +373,26 @@ class PedidoServiceImplTest {
         noGuardoNiAviso();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"362 4111111", "11 51234567", "351 9876543", "361 4582937"})
+    void unCelularDeRellenoOConCaracteristicaInexistenteDaElMismoErrorDelCampoTelefono(String telefono) {
+        assertThatThrownBy(() -> servicio.crear(pedidoConTelefono(telefono), IP))
+                .isInstanceOfSatisfying(CampoInvalidoException.class, error -> {
+                    assertThat(error.getCampo()).isEqualTo("telefono");
+                    assertThat(error.getMessage())
+                            .isEqualTo("Escribí un celular argentino con la característica, por ejemplo 362 4123456.");
+                });
+
+        noGuardoNiAviso();
+    }
+
+    @Test
+    void unPedidoConElCelularDelEjemploSeGuardaNormalizado() {
+        servicio.crear(pedidoConTelefono("3624123456"), IP);
+
+        assertThat(guardado().getTelefono()).isEqualTo("5493624123456");
+    }
+
     @Test
     void elTelefonoSeValidaDespuesDelLimiteYDeTurnstile() {
         assertThatThrownBy(() -> servicio.crear(pedidoConTelefono("123"), IP))
