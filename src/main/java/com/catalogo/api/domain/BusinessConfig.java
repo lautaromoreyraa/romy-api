@@ -44,6 +44,18 @@ public class BusinessConfig {
     @Column(length = 200)
     private String direccion;
 
+    @Column(length = 100)
+    private String localidad;
+
+    @Column(length = 100)
+    private String provincia;
+
+    @Column(length = 300)
+    private String horarios;
+
+    @Column(name = "precios_actualizados_en")
+    private Instant preciosActualizadosEn;
+
     @Column(name = "margen_porcentaje", nullable = false, precision = 5, scale = 2)
     @Builder.Default
     private BigDecimal margenPorcentaje = BigDecimal.ZERO;

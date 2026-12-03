@@ -549,6 +549,69 @@ class ListaDelProveedorIntegrationTest {
         assertThat(publica.getResponse().getContentAsString()).doesNotContainIgnoringCase("margen");
     }
 
+    @Test
+    void subirUnaListaDejaLaFechaDeActualizacionDePreciosEnLaConfiguracionPublica() throws Exception {
+        fechaDePrecios(null);
+        Instant antes = Instant.now().minusSeconds(1);
+
+        subirListaParaBuscar();
+
+        JsonNode publica = configuracionPublica();
+        assertThat(publica.path("preciosActualizadosEn").isNull()).isFalse();
+        Instant fecha = Instant.parse(publica.get("preciosActualizadosEn").asText());
+        assertThat(fecha).isAfter(antes).isBefore(Instant.now().plusSeconds(1));
+    }
+
+    @Test
+    void cambiarElMargenTambienActualizaLaFechaDePrecios() throws Exception {
+        fechaDePrecios(Instant.parse("2026-01-01T00:00:00Z"));
+        Instant antes = Instant.now().minusSeconds(1);
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoDeConfiguracion("55")))
+                .andExpect(status().isOk());
+
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isAfter(antes);
+    }
+
+    @Test
+    void guardarLaConfiguracionSinCambiarElMargenNoTocaLaFechaDePrecios() throws Exception {
+        Instant vieja = Instant.parse("2026-01-01T00:00:00Z");
+        fechaDePrecios(vieja);
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cuerpoDeConfiguracion("40")))
+                .andExpect(status().isOk());
+
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isEqualTo(vieja);
+    }
+
+    @Test
+    void unaListaQueNoSePudoLeerNoTocaLaFechaDePrecios() throws Exception {
+        Instant vieja = Instant.parse("2026-01-01T00:00:00Z");
+        fechaDePrecios(vieja);
+
+        enviar("esto no es un excel".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        esperarQueTermine(ultima().get("id").asLong());
+
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isEqualTo(vieja);
+    }
+
+    private void fechaDePrecios(Instant fecha) {
+        com.catalogo.api.domain.BusinessConfig config = businessConfigRepository.findFirstByOrderByIdAsc().orElseThrow();
+        config.setPreciosActualizadosEn(fecha);
+        businessConfigRepository.save(config);
+    }
+
+    private JsonNode configuracionPublica() throws Exception {
+        MvcResult resultado = mockMvc.perform(get("/api/config")).andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(resultado.getResponse().getContentAsString());
+    }
+
     private void subirListaParaBuscar() throws Exception {
         JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("10003", "CUADERNO ÉXITO AZUL", "7790000000035", "$ 2.000,00")

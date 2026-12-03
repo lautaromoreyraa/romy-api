@@ -59,13 +59,13 @@ class BusinessConfigServiceImplTest {
 
     private static BusinessConfigUpdateRequest pedidoConMargen(String margen) {
         return new BusinessConfigUpdateRequest(
-                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal(margen), null);
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal(margen), null, null, null, null);
     }
 
     private static BusinessConfigUpdateRequest pedidoConDireccion(String direccion) {
         return new BusinessConfigUpdateRequest(
                 "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal("40"),
-                direccion);
+                direccion, null, null, null);
     }
 
     @Test
@@ -118,7 +118,7 @@ class BusinessConfigServiceImplTest {
                 "5493624000000",
                 "USD",
                 new BigDecimal("40"),
-                "Güemes 456, Resistencia"));
+                "Güemes 456", "Resistencia", "Chaco", "Lunes a viernes de 8 a 12"));
 
         assertThat(response.name()).isEqualTo("Tano Pizzas");
         assertThat(response.whatsappNumber()).isEqualTo("5493624000000");
@@ -126,8 +126,14 @@ class BusinessConfigServiceImplTest {
         assertThat(response.margenPorcentaje()).isEqualByComparingTo("40");
         assertThat(existing.getName()).isEqualTo("Tano Pizzas");
         assertThat(existing.getMargenPorcentaje()).isEqualByComparingTo("40");
-        assertThat(response.direccion()).isEqualTo("Güemes 456, Resistencia");
-        assertThat(existing.getDireccion()).isEqualTo("Güemes 456, Resistencia");
+        assertThat(response.direccion()).isEqualTo("Güemes 456");
+        assertThat(existing.getDireccion()).isEqualTo("Güemes 456");
+        assertThat(response.localidad()).isEqualTo("Resistencia");
+        assertThat(response.provincia()).isEqualTo("Chaco");
+        assertThat(response.horarios()).isEqualTo("Lunes a viernes de 8 a 12");
+        assertThat(existing.getLocalidad()).isEqualTo("Resistencia");
+        assertThat(existing.getProvincia()).isEqualTo("Chaco");
+        assertThat(existing.getHorarios()).isEqualTo("Lunes a viernes de 8 a 12");
     }
 
     @Test
@@ -203,5 +209,56 @@ class BusinessConfigServiceImplTest {
         businessConfigService.updateConfig(pedidoConDireccion("Güemes 456"));
 
         verify(listaDelProveedorService, never()).recalcularPrecios();
+    }
+
+    private static BusinessConfigUpdateRequest pedidoConLugarYHorarios(String localidad, String provincia, String horarios) {
+        return new BusinessConfigUpdateRequest(
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal("40"),
+                null, localidad, provincia, horarios);
+    }
+
+    private static BusinessConfig configConLugarYHorarios() {
+        BusinessConfig config = configConMargen("40");
+        config.setLocalidad("Resistencia");
+        config.setProvincia("Chaco");
+        config.setHorarios("Lunes a viernes de 8 a 12");
+        return config;
+    }
+
+    @Test
+    void sinLocalidadProvinciaNiHorariosEnElPedidoQuedanLosQueHabia() {
+        BusinessConfig existing = configConLugarYHorarios();
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        businessConfigService.updateConfig(pedidoConLugarYHorarios(null, null, null));
+
+        assertThat(existing.getLocalidad()).isEqualTo("Resistencia");
+        assertThat(existing.getProvincia()).isEqualTo("Chaco");
+        assertThat(existing.getHorarios()).isEqualTo("Lunes a viernes de 8 a 12");
+    }
+
+    @Test
+    void localidadProvinciaYHorariosEnBlancoSeBorran() {
+        BusinessConfig existing = configConLugarYHorarios();
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        businessConfigService.updateConfig(pedidoConLugarYHorarios("  ", "", " "));
+
+        assertThat(existing.getLocalidad()).isNull();
+        assertThat(existing.getProvincia()).isNull();
+        assertThat(existing.getHorarios()).isNull();
+    }
+
+    @Test
+    void sacaLosEspaciosDeLasPuntasPeroRespetaLosRenglonesDeLosHorarios() {
+        BusinessConfig existing = configConMargen("40");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
+
+        businessConfigService.updateConfig(pedidoConLugarYHorarios(
+                "  Resistencia ", " Chaco", "  Lunes a viernes de 8 a 12\nSábados de 9 a 13  "));
+
+        assertThat(existing.getLocalidad()).isEqualTo("Resistencia");
+        assertThat(existing.getProvincia()).isEqualTo("Chaco");
+        assertThat(existing.getHorarios()).isEqualTo("Lunes a viernes de 8 a 12\nSábados de 9 a 13");
     }
 }
