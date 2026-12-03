@@ -19,6 +19,7 @@ import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import com.catalogo.api.util.FilaDeLista;
 import com.catalogo.api.util.LecturaDeLista;
 import com.catalogo.api.util.ListaDelProveedorUtil;
+import com.catalogo.api.util.NombreDeProductoUtil;
 import com.catalogo.api.util.PrecioPublicoUtil;
 import jakarta.persistence.criteria.Predicate;
 import java.io.InputStream;
@@ -197,7 +198,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     private static String nombre(ArticuloDeProveedor articulo) {
         String descripcion = articulo.getDescripcion() == null || articulo.getDescripcion().isBlank()
                 ? "Artículo " + articulo.getCodigo()
-                : articulo.getDescripcion();
+                : NombreDeProductoUtil.armonizar(articulo.getDescripcion());
         return descripcion.length() > LARGO_NOMBRE ? descripcion.substring(0, LARGO_NOMBRE).strip() : descripcion;
     }
 
