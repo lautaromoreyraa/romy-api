@@ -35,7 +35,7 @@ src/main/resources/
 ├── application-dev.yml      base local de docker-compose.yml
 ├── application-prod.yml     base de producción por variables
 └── db/
-    ├── migration/           V1…V12 de Flyway
+    ├── migration/           V1…V13 de Flyway
     └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
 
 src/test/java/com/catalogo/api/  espeja main, más fixture/ y las reglas de ArchUnit
@@ -75,7 +75,7 @@ flowchart LR
 
 **Flujo de una escritura del panel:** el pedido pasa primero por `AccessJwtFilter` (si `ACCESS_JWT_MODE=enforce`, exige el token de Cloudflare Access) y después por `JwtAuthenticationFilter` (token propio del login). El service valida y persiste; los errores salen siempre con el mismo `ErrorResponse`.
 
-**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular (`util/TelefonoUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano con el número, el nombre y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado) (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
+**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular (`util/TelefonoUtil`), exige con envío las coordenadas de la dirección elegida dentro del Gran Resistencia (`util/ZonaDeEnvioUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano con el número, el nombre y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado) (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
 
 ```mermaid
 stateDiagram-v2
@@ -119,7 +119,7 @@ erDiagram
 | GET | `/api/categories` | categorías activas, ordenadas |
 | GET | `/api/products` | productos activos con sus variantes activas; filtro opcional `?categoryId=` |
 | GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |
-| POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 403 sin Turnstile, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven o con el nombre del producto si está sin stock |
+| POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 403 sin Turnstile, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven (con envío, la dirección lleva `latitud` y `longitud` dentro del Gran Resistencia) o con el nombre del producto si está sin stock |
 | GET | `/api/pedidos/{idPublico}` | estado, líneas y total, más el link de pago si está confirmado; sin datos del cliente |
 | POST | `/api/webhooks/mercadopago` | aviso de Mercado Pago (`?data.id=&type=`, headers `x-signature` y `x-request-id`); 401 con firma inválida |
 | GET | `/actuator/health` | `UP` o `DOWN`, sin detalles |

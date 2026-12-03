@@ -14,6 +14,8 @@ public record PedidoAdminResponse(
         String telefono,
         FormaDeEntrega formaDeEntrega,
         String direccion,
+        BigDecimal latitud,
+        BigDecimal longitud,
         String nota,
         List<LineaDePedidoResponse> lineas,
         BigDecimal costoDeEnvio,

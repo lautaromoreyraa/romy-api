@@ -161,6 +161,105 @@ class PedidoIntegrationTest {
     }
 
     @Test
+    void laMigracionV13AgregaLatitudYLongitudComoDecimalDeNueveConSeisNulables() {
+        java.util.List<java.util.Map<String, Object>> columnas = jdbcTemplate.queryForList("""
+                SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE, IS_NULLABLE
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pedido' AND COLUMN_NAME IN ('latitud', 'longitud')
+                ORDER BY COLUMN_NAME
+                """);
+
+        assertThat(columnas).hasSize(2).allSatisfy(columna -> {
+            assertThat(columna.get("DATA_TYPE")).isEqualTo("decimal");
+            assertThat(((Number) columna.get("NUMERIC_PRECISION")).intValue()).isEqualTo(9);
+            assertThat(((Number) columna.get("NUMERIC_SCALE")).intValue()).isEqualTo(6);
+            assertThat(columna.get("IS_NULLABLE")).isEqualTo("YES");
+        });
+    }
+
+    @Test
+    void unEnvioGuardaLasCoordenadasYElPanelLasDevuelveSinQueSalganEnLaPaginaPublica() throws Exception {
+        JsonNode creado = crearPedidoEn("ENVIO", "Av. Sarmiento 1234", "-27.45134567", "-58.9867");
+        long numero = creado.get("numero").asLong();
+
+        java.util.Map<String, Object> fila = jdbcTemplate.queryForMap(
+                "SELECT latitud, longitud FROM pedido WHERE numero = ?", numero);
+        assertThat((BigDecimal) fila.get("latitud")).isEqualByComparingTo("-27.451346");
+        assertThat((BigDecimal) fila.get("longitud")).isEqualByComparingTo("-58.9867");
+
+        JsonNode detalle = leer(mockMvc.perform(get("/api/admin/pedidos/" + numero).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(detalle.get("latitud").decimalValue()).isEqualByComparingTo("-27.451346");
+        assertThat(detalle.get("longitud").decimalValue()).isEqualByComparingTo("-58.9867");
+
+        String publico = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.latitud").doesNotExist())
+                .andExpect(jsonPath("$.longitud").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(publico).doesNotContain("latitud", "longitud", "27.45", "58.98");
+        assertThat(creado.has("latitud")).isFalse();
+        assertThat(creado.has("longitud")).isFalse();
+    }
+
+    @Test
+    void unRetiroConCoordenadasLasDejaNulasEnLaBase() throws Exception {
+        JsonNode creado = crearPedidoEn("RETIRO", null, "-27.4513", "-58.9867");
+
+        java.util.Map<String, Object> fila = jdbcTemplate.queryForMap(
+                "SELECT latitud, longitud FROM pedido WHERE numero = ?", creado.get("numero").asLong());
+        assertThat(fila.get("latitud")).isNull();
+        assertThat(fila.get("longitud")).isNull();
+    }
+
+    @Test
+    void unEnvioSinCoordenadasDa400PidiendoElegirLaDireccionDeLaLista() throws Exception {
+        Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
+
+        mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedidoEn(
+                        "3624123456", "ENVIO", "Av. Sarmiento 1234", "null", "null", cuaderno.getId(), "[]", 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.direccion").value("Elegí tu dirección de la lista de sugerencias."));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class)).isEqualTo(antes);
+    }
+
+    @Test
+    void unEnvioFueraDelGranResistenciaDa400ConElCampoDireccion() throws Exception {
+        Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
+
+        mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedidoEn(
+                        "3624123456", "ENVIO", "Junín 1000, Corrientes", "-27.4692", "-58.8306", cuaderno.getId(), "[]", 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.direccion").value("Por ahora sólo enviamos dentro del Gran Resistencia."));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class)).isEqualTo(antes);
+    }
+
+    @Test
+    void unEnvioConCoordenadasNaNDa400YNoGuarda() throws Exception {
+        Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
+
+        mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedidoEn(
+                        "3624123456", "ENVIO", "Av. Sarmiento 1234", "\"NaN\"", "\"NaN\"", cuaderno.getId(), "[]", 1)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class)).isEqualTo(antes);
+    }
+
+    @Test
+    void unEnvioConCoordenadasInfinitasDa400YNoGuarda() throws Exception {
+        Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
+
+        mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedidoEn(
+                        "3624123456", "ENVIO", "Av. Sarmiento 1234", "\"Infinity\"", "\"-Infinity\"", cuaderno.getId(), "[]", 1)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class)).isEqualTo(antes);
+    }
+
+    @Test
     void unProductoSinStockNoSePuedePedir() throws Exception {
         mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedido(
                         "3624123456", "RETIRO", null, agotado.getId(), "[]", 1)))
@@ -390,11 +489,27 @@ class PedidoIntegrationTest {
     }
 
     private static String pedido(String telefono, String entrega, String direccion, Long productoId, String variantes, int cantidad) {
+        boolean envio = "ENVIO".equals(entrega);
+        return pedidoEn(telefono, entrega, direccion, envio ? "-27.4513" : "null", envio ? "-58.9867" : "null",
+                productoId, variantes, cantidad);
+    }
+
+    private static String pedidoEn(String telefono, String entrega, String direccion, String latitud, String longitud,
+                                   Long productoId, String variantes, int cantidad) {
         String direccionJson = direccion == null ? "null" : "\"" + direccion + "\"";
         return """
                 {"turnstileToken":"t","nombre":"Valentina","telefono":"%s","formaDeEntrega":"%s","direccion":%s,
+                 "latitud":%s,"longitud":%s,
                  "nota":"Tocar timbre","lineas":[{"productoId":%d,"varianteIds":%s,"precio":1,"cantidad":%d}]}
-                """.formatted(telefono, entrega, direccionJson, productoId, variantes, cantidad);
+                """.formatted(telefono, entrega, direccionJson, latitud, longitud, productoId, variantes, cantidad);
+    }
+
+    private JsonNode crearPedidoEn(String entrega, String direccion, String latitud, String longitud) throws Exception {
+        return leer(mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedidoEn(
+                        "0362 15 4123456", entrega, direccion, latitud, longitud, cuaderno.getId(),
+                        "[" + tapaDura.getId() + "]", 1)))
+                .andExpect(status().isCreated())
+                .andReturn());
     }
 
     private JsonNode leer(MvcResult resultado) throws Exception {

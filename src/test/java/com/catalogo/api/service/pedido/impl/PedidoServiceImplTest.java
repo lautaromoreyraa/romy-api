@@ -58,6 +58,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -74,6 +75,11 @@ class PedidoServiceImplTest {
     private static final Long NUMERO = 123L;
     private static final String ID_PUBLICO = "0f8fad5b-d9cb-469f-a165-70867728950e";
     private static final String LINK = "https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=pref-123";
+    private static final Double LATITUD_EN_LA_ZONA = -27.4513;
+    private static final Double LONGITUD_EN_LA_ZONA = -58.9867;
+    private static final String ELEGI_DE_LA_LISTA = "Elegí tu dirección de la lista de sugerencias.";
+    private static final String FUERA_DE_LA_ZONA = "Por ahora sólo enviamos dentro del Gran Resistencia.";
+    private static final String ESCRIBI_LA_DIRECCION = "Escribí la dirección de entrega.";
 
     @Mock
     private PedidoRepository pedidoRepository;
@@ -146,13 +152,19 @@ class PedidoServiceImplTest {
     }
 
     private static PedidoRequest pedido(FormaDeEntrega forma, String direccion, LineaDePedidoRequest... lineas) {
+        boolean envio = forma == FormaDeEntrega.ENVIO;
+        return pedidoEn(forma, direccion, envio ? LATITUD_EN_LA_ZONA : null, envio ? LONGITUD_EN_LA_ZONA : null, lineas);
+    }
+
+    private static PedidoRequest pedidoEn(FormaDeEntrega forma, String direccion, Double latitud, Double longitud,
+                                          LineaDePedidoRequest... lineas) {
         return new PedidoRequest(TURNSTILE, "Ana Pérez", "0362 15 4123456", forma, direccion, "Tocar timbre",
-                Arrays.asList(lineas));
+                Arrays.asList(lineas), latitud, longitud);
     }
 
     private static PedidoRequest pedidoConTelefono(String telefono) {
         return new PedidoRequest(TURNSTILE, "Ana Pérez", telefono, FormaDeEntrega.RETIRO, null, null,
-                List.of(new LineaDePedidoRequest(11L, null, 1)));
+                List.of(new LineaDePedidoRequest(11L, null, 1)), null, null);
     }
 
     private static LineaDePedidoRequest linea(Long productoId, Integer cantidad, Long... varianteIds) {
@@ -179,6 +191,8 @@ class PedidoServiceImplTest {
                 .telefono("5493624123456")
                 .formaDeEntrega(forma)
                 .direccion(forma == FormaDeEntrega.ENVIO ? "Calle 1 123" : null)
+                .latitud(forma == FormaDeEntrega.ENVIO ? new BigDecimal("-27.451300") : null)
+                .longitud(forma == FormaDeEntrega.ENVIO ? new BigDecimal("-58.986700") : null)
                 .nota("Tocar timbre")
                 .estado(estado)
                 .costoDeEnvio(BigDecimal.ZERO)
@@ -387,6 +401,135 @@ class PedidoServiceImplTest {
         noGuardoNiAviso();
     }
 
+    private void rechazaPorDireccion(PedidoRequest request, String mensaje) {
+        assertThatThrownBy(() -> servicio.crear(request, IP))
+                .isInstanceOfSatisfying(CampoInvalidoException.class, error -> {
+                    assertThat(error.getCampo()).isEqualTo("direccion");
+                    assertThat(error.getMessage()).isEqualTo(mensaje);
+                });
+        noGuardoNiAviso();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void conEnvioUnaDireccionEnBlancoConCoordenadasValidasSigueDandoElErrorDeEscribirLaDireccion(String direccion) {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, direccion, LATITUD_EN_LA_ZONA, LONGITUD_EN_LA_ZONA,
+                linea(11L, 1)), ESCRIBI_LA_DIRECCION);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void conEnvioUnaDireccionEnBlancoYSinCoordenadasDaPrimeroElErrorDeEscribirLaDireccion(String direccion) {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, direccion, null, null, linea(11L, 1)), ESCRIBI_LA_DIRECCION);
+    }
+
+    @Test
+    void conEnvioSinDireccionYSinCoordenadasDaPrimeroElErrorDeEscribirLaDireccion() {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, null, null, null, linea(11L, 1)), ESCRIBI_LA_DIRECCION);
+    }
+
+    @Test
+    void conEnvioSinLatitudPideElegirLaDireccionDeLaListaDeSugerencias() {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", null, LONGITUD_EN_LA_ZONA,
+                linea(11L, 1)), ELEGI_DE_LA_LISTA);
+    }
+
+    @Test
+    void conEnvioSinLongitudPideElegirLaDireccionDeLaListaDeSugerencias() {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", LATITUD_EN_LA_ZONA, null,
+                linea(11L, 1)), ELEGI_DE_LA_LISTA);
+    }
+
+    @Test
+    void conEnvioSinLatitudNiLongitudPideElegirLaDireccionDeLaListaDeSugerencias() {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", null, null,
+                linea(11L, 1)), ELEGI_DE_LA_LISTA);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "-27.4692, -58.8306",
+            "-34.6037, -58.3816",
+            "-27.5601, -58.97",
+            "-27.46, -58.8599"
+    })
+    void conEnvioYCoordenadasFueraDelGranResistenciaRechazaElPedido(double latitud, double longitud) {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", latitud, longitud,
+                linea(11L, 1)), FUERA_DE_LA_ZONA);
+    }
+
+    @Test
+    void conEnvioYCoordenadasNaNRechazaElPedidoPorEstarFueraDeLaZona() {
+        rechazaPorDireccion(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", Double.NaN, Double.NaN,
+                linea(11L, 1)), FUERA_DE_LA_ZONA);
+    }
+
+    @Test
+    void lasCoordenadasSeValidanDespuesDelLimiteYDeTurnstile() {
+        assertThatThrownBy(() -> servicio.crear(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", null, null,
+                        linea(11L, 1)), IP))
+                .isInstanceOf(CampoInvalidoException.class);
+
+        verify(limiteDePedidos).registrar(IP);
+        verify(verificacionHumana).verificar(TURNSTILE, IP);
+    }
+
+    @Test
+    void conEnvioYCoordenadasValidasGuardaLaLatitudYLaLongitud() {
+        servicio.crear(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", LATITUD_EN_LA_ZONA, LONGITUD_EN_LA_ZONA,
+                linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isEqualByComparingTo("-27.4513");
+        assertThat(pedido.getLongitud()).isEqualByComparingTo("-58.9867");
+    }
+
+    @Test
+    void conEnvioEnLaEsquinaDeLaZonaAceptaYGuardaLasCoordenadas() {
+        servicio.crear(pedidoEn(FormaDeEntrega.ENVIO, "Ruta 11 km 1000", -27.56, -59.08, linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isEqualByComparingTo("-27.56");
+        assertThat(pedido.getLongitud()).isEqualByComparingTo("-59.08");
+    }
+
+    @Test
+    void conEnvioLasCoordenadasSeGuardanRedondeadasASeisDecimales() {
+        servicio.crear(pedidoEn(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234", -27.45134567, -58.98672345,
+                linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isEqualTo(new BigDecimal("-27.451346"));
+        assertThat(pedido.getLongitud()).isEqualTo(new BigDecimal("-58.986723"));
+    }
+
+    @Test
+    void conRetiroLasCoordenadasSeIgnoranYQuedanNulas() {
+        servicio.crear(pedidoEn(FormaDeEntrega.RETIRO, null, LATITUD_EN_LA_ZONA, LONGITUD_EN_LA_ZONA, linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isNull();
+        assertThat(pedido.getLongitud()).isNull();
+    }
+
+    @Test
+    void conRetiroUnasCoordenadasFueraDeLaZonaNoRechazanElPedidoYQuedanNulas() {
+        servicio.crear(pedidoEn(FormaDeEntrega.RETIRO, null, -34.6037, -58.3816, linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isNull();
+        assertThat(pedido.getLongitud()).isNull();
+    }
+
+    @Test
+    void conRetiroSinCoordenadasElPedidoSeGuardaIgual() {
+        servicio.crear(pedidoEn(FormaDeEntrega.RETIRO, null, null, null, linea(11L, 1)), IP);
+
+        Pedido pedido = guardado();
+        assertThat(pedido.getLatitud()).isNull();
+        assertThat(pedido.getLongitud()).isNull();
+    }
+
     @Test
     void unProductoInexistenteRechazaElPedidoDiciendoCualEs() {
         assertThatThrownBy(() -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(999L, 1)), IP))
@@ -507,6 +650,35 @@ class PedidoServiceImplTest {
             assertThat(resumen.formaDeEntrega()).isEqualTo(FormaDeEntrega.ENVIO);
             assertThat(resumen.total()).isEqualByComparingTo("5900.00");
         });
+    }
+
+    @Test
+    void elDetalleDeUnEnvioMuestraLaLatitudYLaLongitud() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.ENVIO);
+
+        PedidoAdminResponse detalle = servicio.detalle(NUMERO);
+
+        assertThat(detalle.latitud()).isEqualByComparingTo("-27.4513");
+        assertThat(detalle.longitud()).isEqualByComparingTo("-58.9867");
+    }
+
+    @Test
+    void elDetalleDeUnRetiroTieneLatitudYLongitudNulas() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+
+        PedidoAdminResponse detalle = servicio.detalle(NUMERO);
+
+        assertThat(detalle.latitud()).isNull();
+        assertThat(detalle.longitud()).isNull();
+    }
+
+    @Test
+    void laRespuestaPublicaNoTieneLatitudNiLongitud() {
+        List<String> componentes = Arrays.stream(PedidoPublicoResponse.class.getRecordComponents())
+                .map(RecordComponent::getName)
+                .toList();
+
+        assertThat(componentes).doesNotContain("latitud", "longitud");
     }
 
     @Test
