@@ -49,6 +49,8 @@ public class PedidoMapperImpl implements PedidoMapper {
                 pedido.getTelefono(),
                 pedido.getFormaDeEntrega(),
                 pedido.getDireccion(),
+                pedido.getLatitud(),
+                pedido.getLongitud(),
                 pedido.getNota(),
                 lineas(pedido),
                 pedido.getCostoDeEnvio(),

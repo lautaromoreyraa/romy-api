@@ -53,6 +53,12 @@ public class Pedido {
     @Column(length = 200)
     private String direccion;
 
+    @Column(precision = 9, scale = 6)
+    private BigDecimal latitud;
+
+    @Column(precision = 9, scale = 6)
+    private BigDecimal longitud;
+
     @Column(length = 500)
     private String nota;
 

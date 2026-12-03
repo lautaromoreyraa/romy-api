@@ -28,7 +28,9 @@ import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
 import com.catalogo.api.service.pedido.LimiteDePedidosService;
 import com.catalogo.api.service.pedido.PedidoService;
 import com.catalogo.api.util.TelefonoUtil;
+import com.catalogo.api.util.ZonaDeEnvioUtil;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +52,7 @@ public class PedidoServiceImpl implements PedidoService {
 
     private static final Duration PLAZO_PARA_PAGAR = Duration.ofHours(24);
     private static final BigDecimal ENVIO_MAXIMO = new BigDecimal("100000");
+    private static final int DECIMALES_DE_COORDENADA = 6;
 
     private final PedidoRepository pedidoRepository;
     private final ProductRepository productRepository;
@@ -73,6 +76,10 @@ public class PedidoServiceImpl implements PedidoService {
         if (request.formaDeEntrega() == FormaDeEntrega.ENVIO && direccion == null) {
             throw new CampoInvalidoException("direccion", "Escribí la dirección de entrega.");
         }
+        boolean conEnvio = request.formaDeEntrega() == FormaDeEntrega.ENVIO;
+        if (conEnvio) {
+            validarCoordenadas(request.latitud(), request.longitud());
+        }
 
         Pedido pedido = Pedido.builder()
                 .idPublico(UUID.randomUUID().toString())
@@ -80,6 +87,8 @@ public class PedidoServiceImpl implements PedidoService {
                 .telefono(telefono)
                 .formaDeEntrega(request.formaDeEntrega())
                 .direccion(direccion)
+                .latitud(conEnvio ? coordenada(request.latitud()) : null)
+                .longitud(conEnvio ? coordenada(request.longitud()) : null)
                 .nota(textoOpcional(request.nota()))
                 .estado(EstadoDePedido.NUEVO)
                 .costoDeEnvio(BigDecimal.ZERO)
@@ -238,6 +247,19 @@ public class PedidoServiceImpl implements PedidoService {
             throw new CampoInvalidoException("costoDeEnvio", "El costo de envío tiene que estar entre 0 y 100.000.");
         }
         return pedido;
+    }
+
+    private static void validarCoordenadas(Double latitud, Double longitud) {
+        if (latitud == null || longitud == null) {
+            throw new CampoInvalidoException("direccion", "Elegí tu dirección de la lista de sugerencias.");
+        }
+        if (!ZonaDeEnvioUtil.dentroDelGranResistencia(latitud, longitud)) {
+            throw new CampoInvalidoException("direccion", "Por ahora sólo enviamos dentro del Gran Resistencia.");
+        }
+    }
+
+    private static BigDecimal coordenada(Double valor) {
+        return BigDecimal.valueOf(valor).setScale(DECIMALES_DE_COORDENADA, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal total(Pedido pedido) {

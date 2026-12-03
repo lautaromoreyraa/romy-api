@@ -15,5 +15,7 @@ public record PedidoRequest(
         @NotNull FormaDeEntrega formaDeEntrega,
         @Size(max = 200) String direccion,
         @Size(max = 500) String nota,
-        @NotEmpty @Size(max = 50) @Valid List<LineaDePedidoRequest> lineas) {
+        @NotEmpty @Size(max = 50) @Valid List<LineaDePedidoRequest> lineas,
+        Double latitud,
+        Double longitud) {
 }
