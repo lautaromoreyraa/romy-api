@@ -463,14 +463,14 @@ class ListaDelProveedorIntegrationTest {
         Product creado = productRepository.findByIdWithVariants(
                 productRepository.findByCodeIgnoreCase("10001").orElseThrow().getId()).orElseThrow();
         assertThat(creado.getCode()).isEqualTo("10001");
-        assertThat(creado.getName()).isEqualTo("BOLIGRAFO BIC AZUL");
+        assertThat(creado.getName()).isEqualTo("Bolígrafo BIC Azul");
         assertThat(creado.getPrice()).isEqualByComparingTo("1400.00");
         assertThat(creado.getCategory().getId()).isEqualTo(categoria.getId());
         assertThat(creado.isActive()).isTrue();
         assertThat(creado.getDescription()).isNull();
         assertThat(creado.getVariants()).isEmpty();
         assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().getName())
-                .isEqualTo("CUADERNO ÉXITO AZUL");
+                .isEqualTo("Cuaderno Éxito Azul");
 
         Product noTocado = productRepository.findById(yaEstaba.getId()).orElseThrow();
         assertThat(noTocado.getName()).isEqualTo("Bolígrafo rojo de antes");
