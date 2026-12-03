@@ -46,13 +46,26 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
         config.setCurrency(request.currency());
         config.setMargenPorcentaje(request.margenPorcentaje());
         if (request.direccion() != null) {
-            config.setDireccion(request.direccion().isBlank() ? null : request.direccion().strip());
+            config.setDireccion(textoOpcional(request.direccion()));
+        }
+        if (request.localidad() != null) {
+            config.setLocalidad(textoOpcional(request.localidad()));
+        }
+        if (request.provincia() != null) {
+            config.setProvincia(textoOpcional(request.provincia()));
+        }
+        if (request.horarios() != null) {
+            config.setHorarios(textoOpcional(request.horarios()));
         }
 
         if (cambiaElMargen) {
             listaDelProveedorService.recalcularPrecios();
         }
         return businessConfigMapper.toAdminResponse(config);
+    }
+
+    private static String textoOpcional(String texto) {
+        return texto.isBlank() ? null : texto.strip();
     }
 
     private BusinessConfig configGuardada() {

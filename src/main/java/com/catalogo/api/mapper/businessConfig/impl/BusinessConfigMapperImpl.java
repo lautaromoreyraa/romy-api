@@ -16,7 +16,11 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
                 config.getCurrency(),
-                config.getDireccion());
+                config.getDireccion(),
+                config.getLocalidad(),
+                config.getProvincia(),
+                config.getHorarios(),
+                config.getPreciosActualizadosEn());
     }
 
     @Override
@@ -27,6 +31,10 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getWhatsappNumber(),
                 config.getCurrency(),
                 config.getMargenPorcentaje(),
-                config.getDireccion());
+                config.getDireccion(),
+                config.getLocalidad(),
+                config.getProvincia(),
+                config.getHorarios(),
+                config.getPreciosActualizadosEn());
     }
 }

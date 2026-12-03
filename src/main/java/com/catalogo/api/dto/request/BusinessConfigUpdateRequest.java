@@ -17,5 +17,8 @@ public record BusinessConfigUpdateRequest(
         @NotBlank @Pattern(regexp = "^[A-Z]{3}$", message = "must be a 3-letter ISO 4217 code, e.g. ARS")
         String currency,
         @NotNull @DecimalMin("0") @DecimalMax("500") BigDecimal margenPorcentaje,
-        @Size(max = 200) String direccion) {
+        @Size(max = 200) String direccion,
+        @Size(max = 100) String localidad,
+        @Size(max = 100) String provincia,
+        @Size(max = 300) String horarios) {
 }

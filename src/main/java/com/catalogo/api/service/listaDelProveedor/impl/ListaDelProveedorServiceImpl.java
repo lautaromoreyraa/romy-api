@@ -24,6 +24,7 @@ import com.catalogo.api.util.PrecioPublicoUtil;
 import jakarta.persistence.criteria.Predicate;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -56,6 +57,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     private final BusinessConfigRepository businessConfigRepository;
     private final FotosDeProveedorService fotosDeProveedor;
     private final JdbcTemplate jdbcTemplate;
+    private final Clock reloj;
 
     @Override
     @Transactional
@@ -84,6 +86,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 sinCambios++;
             }
         }
+        marcarPreciosActualizados();
         return new SubidaDeListaResponse(lectura.filas().size(), actualizados, sinCambios, fuera,
                 lectura.filasInvalidas());
     }
@@ -161,6 +164,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     @Override
     @Transactional
     public void recalcularPrecios() {
+        marcarPreciosActualizados();
         List<Product> conCodigo = productRepository.findByCodeIsNotNull();
         if (conCodigo.isEmpty()) {
             return;
@@ -187,6 +191,11 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                     "INSERT INTO articulo_de_proveedor (codigo, descripcion, ean, precio_con_iva) VALUES (?, ?, ?, ?)",
                     lote);
         }
+    }
+
+    private void marcarPreciosActualizados() {
+        businessConfigRepository.findFirstByOrderByIdAsc()
+                .ifPresent(config -> config.setPreciosActualizadosEn(reloj.instant()));
     }
 
     private BigDecimal margen() {

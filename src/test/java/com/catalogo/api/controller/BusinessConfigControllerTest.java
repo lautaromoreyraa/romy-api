@@ -37,7 +37,7 @@ class BusinessConfigControllerTest {
     void getConfig_returns200WithBody_whenConfigExists() throws Exception {
         when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
                 "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS",
-                "Av. 9 de Julio 1234, Resistencia"));
+                "Av. 9 de Julio 1234", "Resistencia", "Chaco", null, null));
 
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
@@ -58,7 +58,7 @@ class BusinessConfigControllerTest {
     void laConfiguracionPublicaNoExponeElMargen() throws Exception {
         when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
                 "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS",
-                "Av. 9 de Julio 1234, Resistencia"));
+                "Av. 9 de Julio 1234", "Resistencia", "Chaco", null, null));
 
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
@@ -74,7 +74,7 @@ class BusinessConfigControllerTest {
     @Test
     void laConfiguracionPublicaDevuelveLaDireccionDelNegocio() throws Exception {
         when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
-                "Tano", null, "5493624123456", "ARS", "Av. 9 de Julio 1234, Resistencia"));
+                "Tano", null, "5493624123456", "ARS", "Av. 9 de Julio 1234, Resistencia", null, null, null, null));
 
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
@@ -84,10 +84,24 @@ class BusinessConfigControllerTest {
     @Test
     void sinDireccionCargadaLaConfiguracionPublicaLaDevuelveNula() throws Exception {
         when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
-                "Tano", null, "5493624123456", "ARS", null));
+                "Tano", null, "5493624123456", "ARS", null, null, null, null, null));
 
         mockMvc.perform(get("/api/config"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.direccion").value(nullValue()));
+    }
+
+    @Test
+    void laConfiguracionPublicaDevuelveElLugarLosHorariosYLaFechaDePrecios() throws Exception {
+        when(businessConfigService.getConfig()).thenReturn(new BusinessConfigResponse(
+                "Romy", null, "5493624123456", "ARS", "Av. 9 de Julio 1234", "Resistencia", "Chaco",
+                "Lunes a viernes de 8 a 12", java.time.Instant.parse("2026-12-03T14:00:00Z")));
+
+        mockMvc.perform(get("/api/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.localidad").value("Resistencia"))
+                .andExpect(jsonPath("$.provincia").value("Chaco"))
+                .andExpect(jsonPath("$.horarios").value("Lunes a viernes de 8 a 12"))
+                .andExpect(jsonPath("$.preciosActualizadosEn").value("2026-12-03T14:00:00Z"));
     }
 }
