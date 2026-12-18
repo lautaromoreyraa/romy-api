@@ -11,6 +11,24 @@ import org.junit.jupiter.api.Test;
 class DocumentacionDeConfiguracionTest {
 
     @Test
+    void elLoginDelPanelDocumentaElTokenDeTurnstile() throws IOException {
+        assertThat(Files.readAllLines(Path.of("README.md")))
+                .filteredOn(linea -> linea.contains("POST") && linea.contains("/api/admin/login"))
+                .singleElement().asString().contains("username", "password", "turnstileToken");
+    }
+
+    @Test
+    void elEntornoDeEjemploPermiteUsarElPerfilYElFrontendLocales() throws IOException {
+        var entorno = new java.util.Properties();
+        try (var archivo = Files.newBufferedReader(Path.of(".env.example"))) {
+            entorno.load(archivo);
+        }
+        assertThat(entorno.getProperty("SPRING_PROFILES_ACTIVE", "dev")).isEqualTo("dev");
+        assertThat(entorno.getProperty("APP_CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(","))
+                .contains("http://localhost:5173");
+    }
+
+    @Test
     void elEjemploDeEntornoIncluyeLocalhostEntreLosHostsDeTurnstile() throws IOException {
         assertThat(Files.readAllLines(Path.of(".env.example")))
                 .filteredOn(linea -> linea.startsWith("TURNSTILE_HOSTNAMES="))

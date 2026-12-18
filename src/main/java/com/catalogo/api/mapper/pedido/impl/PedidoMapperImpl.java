@@ -7,7 +7,6 @@ import com.catalogo.api.dto.response.LineaDePedidoResponse;
 import com.catalogo.api.dto.response.PedidoAdminResponse;
 import com.catalogo.api.dto.response.PedidoPublicoResponse;
 import com.catalogo.api.dto.response.PedidoResumenResponse;
-import com.catalogo.api.enumeration.EstadoDePedido;
 import com.catalogo.api.mapper.pedido.PedidoMapper;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -16,8 +15,7 @@ import org.springframework.stereotype.Component;
 public class PedidoMapperImpl implements PedidoMapper {
 
     @Override
-    public PedidoPublicoResponse toPublicoResponse(Pedido pedido) {
-        String link = pedido.getEstado() == EstadoDePedido.CONFIRMADO ? pedido.getLinkDePago() : null;
+    public PedidoPublicoResponse toPublicoResponse(Pedido pedido, String linkDePago) {
         return new PedidoPublicoResponse(
                 pedido.getNumero(),
                 pedido.getEstado(),
@@ -25,7 +23,7 @@ public class PedidoMapperImpl implements PedidoMapper {
                 pedido.getLineas().stream().map(PedidoMapperImpl::lineaPublica).toList(),
                 pedido.getCostoDeEnvio(),
                 pedido.getTotal(),
-                link,
+                linkDePago,
                 pedido.getVenceEn());
     }
 

@@ -107,6 +107,7 @@ class PedidoServiceImplTest {
     @Mock
     private AvisoService avisos;
 
+    private final RelojDePrueba reloj = new RelojDePrueba(AHORA);
     private PedidoServiceImpl servicio;
 
     private static final Category LIBRERIA = Category.builder().id(1L).name("Librería").displayOrder(0).active(true).build();
@@ -114,7 +115,7 @@ class PedidoServiceImplTest {
     @BeforeEach
     void setUp() {
         servicio = new PedidoServiceImpl(pedidoRepository, productRepository, new PedidoMapperImpl(),
-                limiteDePedidos, verificacionHumana, mercadoPago, avisos, new RelojDePrueba(AHORA));
+                limiteDePedidos, verificacionHumana, mercadoPago, avisos, reloj);
         lenient().when(pedidoRepository.save(any(Pedido.class))).thenAnswer(invocacion -> numerar(invocacion.getArgument(0)));
         lenient().when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(invocacion -> numerar(invocacion.getArgument(0)));
         lenient().when(productRepository.findByIdWithVariants(anyLong())).thenReturn(Optional.empty());
@@ -714,6 +715,7 @@ class PedidoServiceImplTest {
     void laConsultaPublicaDeUnConfirmadoLlevaElLinkDePago() {
         Pedido pedido = enLaBase(EstadoDePedido.CONFIRMADO, FormaDeEntrega.RETIRO);
         pedido.setLinkDePago(LINK);
+        pedido.setConfirmadoEn(AHORA);
         pedido.setVenceEn(AHORA.plus(Duration.ofHours(24)));
 
         PedidoPublicoResponse respuesta = servicio.consultarPublico(ID_PUBLICO);
@@ -731,6 +733,7 @@ class PedidoServiceImplTest {
     void laConsultaPublicaSoloMuestraElLinkDePagoSiEstaConfirmado(EstadoDePedido estado) {
         Pedido pedido = enLaBase(estado, FormaDeEntrega.RETIRO);
         pedido.setLinkDePago(LINK);
+        pedido.setConfirmadoEn(AHORA.minus(Duration.ofHours(1)));
 
         assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
     }
@@ -1067,6 +1070,48 @@ class PedidoServiceImplTest {
 
         assertThat(pedido.getEstado()).isEqualTo(estado);
         assertThat(pedido.getRechazadoEn()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 3599})
+    void alCumplirseLas24HorasOcultaElEnlaceAunqueElPedidoSigaConfirmado(int segundosDespues) {
+        Pedido pedido = confirmadoConPreferencia();
+        reloj.avanzar(Duration.ofHours(23).minusSeconds(1));
+        assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isEqualTo(LINK);
+
+        reloj.avanzar(Duration.ofSeconds(1 + segundosDespues));
+
+        assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
+        assertThat(pedido.getLinkDePago()).isEqualTo(LINK);
+    }
+
+    @Test
+    void unConflictoDeVersionAlConfirmarVenceLaPreferenciaRecienCreada() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+        when(mercadoPago.crearPreferencia(any(Pedido.class))).thenReturn(new PreferenciaDePago("nueva", LINK));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("Pedido rechazado"));
+
+        assertThatThrownBy(() -> servicio.confirmar(NUMERO, confirmacion(null, queda(1001L, 1))))
+                .isInstanceOf(ConflictException.class);
+
+        verify(mercadoPago).vencerPreferencia("nueva");
+    }
+
+    @Test
+    void unConflictoConOtraConfirmacionQueGuardoLaMismaPreferenciaNoLaVence() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+        Pedido ganador = existente(EstadoDePedido.CONFIRMADO, FormaDeEntrega.RETIRO);
+        ganador.setPreferenciaId("compartida");
+        when(pedidoRepository.findById(NUMERO)).thenReturn(Optional.of(ganador));
+        when(mercadoPago.crearPreferencia(any(Pedido.class))).thenReturn(new PreferenciaDePago("compartida", LINK));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("Otra confirmación"));
+
+        assertThatThrownBy(() -> servicio.confirmar(NUMERO, confirmacion(null, queda(1001L, 1))))
+                .isInstanceOf(ConflictException.class);
+
+        verify(mercadoPago, never()).vencerPreferencia(any());
     }
 
     private Pedido confirmadoConPreferencia() {

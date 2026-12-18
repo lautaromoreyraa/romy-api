@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,13 +33,21 @@ import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.foto.FotosDeProveedorService;
 import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
+import com.catalogo.api.util.ListaDelProveedorUtil;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,6 +60,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -83,8 +94,14 @@ class ListaDelProveedorIntegrationTest {
     @Autowired
     private CategoryRepository categoryRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private ProductRepository productRepository;
+
+    @MockitoSpyBean(name = "ejecutorDeListas")
+    private ExecutorService ejecutor;
+
+    @Autowired
+    private DataSource datos;
 
     @Autowired
     private ArticuloDeProveedorRepository articuloDeProveedorRepository;
@@ -117,6 +134,126 @@ class ListaDelProveedorIntegrationTest {
                 .build());
         when(fotosDeProveedor.encolar(any())).thenAnswer(invocation -> ((Collection<?>) invocation.getArgument(0)).size());
         token = obtenerToken();
+    }
+
+    @Test
+    void descartaSoloLaFilaCuyoPrecioConMargenDesbordaAlRedondear() throws Exception {
+        margen("100");
+        Product valido = guardar("Válido", "33754", "100.00", null);
+        Product invalido = guardar("Inválido", "33755", "200.00", null);
+        var lista = ListaDelProveedorDePrueba.delProveedor()
+                .articulo("33754", "VALIDO", "7790000000011", "$ 49.999.999,74");
+        int fila = lista.proximaFilaComoLaMuestraExcel();
+        lista.articulo("33755", "INVALIDO", "7790000000028", "$ 49.999.999,75");
+
+        JsonNode carga = subir(lista);
+
+        assertThat(carga.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(carga.at("/resultado/filasInvalidas").size()).isOne();
+        assertThat(carga.at("/resultado/filasInvalidas/0").asInt()).isEqualTo(fila);
+        assertThat(precioDe(valido)).isEqualByComparingTo("99999999.00");
+        assertThat(precioDe(invalido)).isEqualByComparingTo("200.00");
+        assertThat(articuloDeProveedorRepository.existsById("33755")).isFalse();
+    }
+
+    @Test
+    void alActualizarPreciosOtraConexionNoPuedeBloquearLaImportacionEnProceso() throws Exception {
+        Product producto = guardar("Lápiz", "33754", "100.00", null);
+        AtomicInteger errorDeMysql = new AtomicInteger();
+        doAnswer(llamada -> {
+            try (var conexion = datos.getConnection(); var consulta = conexion.createStatement()) {
+                conexion.setAutoCommit(false);
+                try {
+                    consulta.executeQuery("SELECT id FROM importacion_de_lista WHERE estado = 'EN_PROCESO' FOR UPDATE NOWAIT");
+                } catch (SQLException error) {
+                    errorDeMysql.set(error.getErrorCode());
+                } finally {
+                    conexion.rollback();
+                }
+            }
+            return org.mockito.Mockito.mockingDetails(productRepository).getMockCreationSettings()
+                    .getDefaultAnswer().answer(llamada);
+        }).when(productRepository).findByCodeIsNotNull();
+
+        JsonNode carga = subir(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("33754", "LAPIZ", "7790000000011", "$ 200,00"));
+
+        assertThat(carga.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(precioDe(producto)).isEqualByComparingTo("280.00");
+        assertThat(errorDeMysql.get()).as("MySQL debe rechazar FOR UPDATE NOWAIT por el bloqueo").isEqualTo(3572);
+    }
+
+    @Test
+    void vencerInterrumpeLaLecturaYLaSegundaCargaTerminaAntesDeLiberarLaPrimera() throws Exception {
+        Product producto = guardar("Lápiz", "33754", "100.00", null);
+        Product soloEnLaVencida = guardar("Goma", "33755", "50.00", null);
+        CountDownLatch leyendo = new CountDownLatch(1);
+        CountDownLatch liberar = new CountDownLatch(1);
+        CountDownLatch salio = new CountDownLatch(1);
+        AtomicBoolean interrumpida = new AtomicBoolean();
+        AtomicBoolean primeraTarea = new AtomicBoolean(true);
+        doAnswer(llamada -> {
+            if (!primeraTarea.getAndSet(false)) {
+                return llamada.callRealMethod();
+            }
+            Runnable tarea = llamada.getArgument(0);
+            ejecutor.execute(() -> {
+                try (var lector = mockStatic(ListaDelProveedorUtil.class, lectura -> {
+                        Object resultado = lectura.callRealMethod();
+                        if (!lectura.getMethod().getName().equals("leer")) {
+                            return resultado;
+                        }
+                        leyendo.countDown();
+                        while (liberar.getCount() > 0) {
+                            try {
+                                if (!liberar.await(45, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("La prueba no liberó la lectura");
+                                }
+                            } catch (InterruptedException e) {
+                                interrumpida.set(true);
+                            }
+                        }
+                        return resultado;
+                    })) {
+                    tarea.run();
+                } finally {
+                    salio.countDown();
+                }
+            });
+            return null;
+        }).when(ejecutor).execute(any(Runnable.class));
+
+        var primera = importacionDeListaService.iniciar(ListaDelProveedorDePrueba.delProveedor()
+                .articulo("33755", "GOMA", "7790000000028", "$ 900,00")
+                .articulo("33754", "ANTERIOR", "7790000000011", "$ 300,00").bytes());
+        boolean segundaTermino;
+        long segunda;
+        try {
+            assertThat(leyendo.await(20, TimeUnit.SECONDS)).isTrue();
+            var colgada = importacionDeListaRepository.findById(primera.id()).orElseThrow();
+            colgada.setIniciadaEn(Instant.now().minus(Duration.ofMinutes(11)));
+            importacionDeListaRepository.saveAndFlush(colgada);
+            assertThat(importacionDeListaService.ultima().orElseThrow().estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+            segunda = importacionDeListaService.iniciar(ListaDelProveedorDePrueba.delProveedor()
+                    .articulo("33754", "NUEVA", "7790000000011", "$ 200,00").bytes()).id();
+            long limite = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (System.nanoTime() < limite && importacionDeListaService.ultima().orElseThrow().estado()
+                    == EstadoDeImportacion.EN_PROCESO) {
+                Thread.sleep(50);
+            }
+            segundaTermino = importacionDeListaService.ultima().orElseThrow().estado() == EstadoDeImportacion.TERMINADA;
+        } finally {
+            liberar.countDown();
+            assertThat(salio.await(20, TimeUnit.SECONDS)).isTrue();
+        }
+        esperarQueTermine(segunda);
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(interrumpida.get()).as("interrupción de la primera tarea").isTrue(),
+                () -> assertThat(segundaTermino).as("segunda carga con la primera aún colgada").isTrue(),
+                () -> assertThat(precioDe(soloEnLaVencida)).isEqualByComparingTo("50.00"),
+                () -> assertThat(precioDe(producto)).isEqualByComparingTo("280.00"),
+                () -> assertThat(articuloDeProveedorRepository.findById("33754").orElseThrow().getDescripcion())
+                        .isEqualTo("NUEVA"));
     }
 
     @Test

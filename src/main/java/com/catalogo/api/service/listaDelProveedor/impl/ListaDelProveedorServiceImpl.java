@@ -9,11 +9,16 @@ import com.catalogo.api.dto.response.ArticuloDeProveedorResponse;
 import com.catalogo.api.dto.response.CargaDeArticulosResponse;
 import com.catalogo.api.dto.response.PaginaDeArticulosResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
+import com.catalogo.api.enumeration.EstadoDeImportacion;
+import com.catalogo.api.exception.ImportacionVencidaException;
 import com.catalogo.api.exception.InvalidReferenceException;
+import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
+import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import com.catalogo.api.repository.ArticuloDeProveedorRepository;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ImportacionDeListaRepository;
 import com.catalogo.api.service.foto.FotosDeProveedorService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import com.catalogo.api.util.FilaDeLista;
@@ -40,7 +45,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,36 +53,55 @@ import org.springframework.transaction.annotation.Transactional;
 public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
 
     private static final int LARGO_NOMBRE = 150;
-    private static final int LOTE = 1000;
+    private static final BigDecimal PRECIO_MAXIMO = new BigDecimal("99999999.99");
+    private static final int FILAS_INVALIDAS_INFORMADAS = 200;
 
     private final ArticuloDeProveedorRepository articuloRepository;
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final BusinessConfigRepository businessConfigRepository;
     private final FotosDeProveedorService fotosDeProveedor;
-    private final JdbcTemplate jdbcTemplate;
+    private final ImportacionDeListaRepository importacionRepository;
+    private final ImportacionDeListaMapper mapper;
     private final Clock reloj;
 
     @Override
     @Transactional
-    public SubidaDeListaResponse subir(InputStream archivo) {
+    public SubidaDeListaResponse subir(InputStream archivo, Long importacionId) {
         LecturaDeLista lectura = ListaDelProveedorUtil.leer(archivo);
-        reemplazarLista(lectura.filas());
+        if (importacionId != null) {
+            importacionRepository.buscarBloqueada(importacionId)
+                    .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
+                    .orElseThrow(ImportacionVencidaException::new);
+        }
 
-        Map<String, BigDecimal> precios = lectura.filas().stream()
-                .collect(Collectors.toMap(FilaDeLista::codigo, FilaDeLista::precioConIva));
         BigDecimal margen = margen();
+        List<Integer> invalidas = new ArrayList<>(lectura.filasInvalidas());
+        List<FilaDeLista> validas = new ArrayList<>();
+        Map<String, BigDecimal> precios = new HashMap<>();
+        for (FilaDeLista fila : lectura.filas()) {
+            BigDecimal precio = PrecioPublicoUtil.calcular(fila.precioConIva(), margen);
+            if (precio.compareTo(PRECIO_MAXIMO) > 0) {
+                invalidas.add(fila.numeroDeFila());
+                continue;
+            }
+            validas.add(fila);
+            precios.put(fila.codigo(), precio);
+        }
+        if (validas.isEmpty()) {
+            throw new ListaDelProveedorInvalidaException("La lista no tiene ningún artículo válido.");
+        }
+        articuloRepository.reemplazarLista(validas);
         int actualizados = 0;
         int sinCambios = 0;
         int fuera = 0;
         for (Product producto : productRepository.findByCodeIsNotNull()) {
             String codigo = producto.getCode().strip();
-            BigDecimal precioConIva = precios.get(codigo);
-            if (precioConIva == null) {
+            BigDecimal nuevo = precios.get(codigo);
+            if (nuevo == null) {
                 fuera++;
                 continue;
             }
-            BigDecimal nuevo = PrecioPublicoUtil.calcular(precioConIva, margen);
             if (producto.getPrice() == null || producto.getPrice().compareTo(nuevo) != 0) {
                 producto.setPrice(nuevo);
                 actualizados++;
@@ -87,8 +110,8 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
             }
         }
         marcarPreciosActualizados();
-        return new SubidaDeListaResponse(lectura.filas().size(), actualizados, sinCambios, fuera,
-                lectura.filasInvalidas());
+        return mapper.aResultado(validas.size(), actualizados, sinCambios, fuera,
+                invalidas.stream().sorted().limit(FILAS_INVALIDAS_INFORMADAS).toList());
     }
 
     @Override
@@ -178,18 +201,6 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
             if (precioConIva != null) {
                 producto.setPrice(PrecioPublicoUtil.calcular(precioConIva, margen));
             }
-        }
-    }
-
-    private void reemplazarLista(List<FilaDeLista> filas) {
-        jdbcTemplate.update("DELETE FROM articulo_de_proveedor");
-        for (int desde = 0; desde < filas.size(); desde += LOTE) {
-            List<Object[]> lote = filas.subList(desde, Math.min(desde + LOTE, filas.size())).stream()
-                    .map(fila -> new Object[] {fila.codigo(), fila.descripcion(), fila.ean(), fila.precioConIva()})
-                    .toList();
-            jdbcTemplate.batchUpdate(
-                    "INSERT INTO articulo_de_proveedor (codigo, descripcion, ean, precio_con_iva) VALUES (?, ?, ?, ?)",
-                    lote);
         }
     }
 

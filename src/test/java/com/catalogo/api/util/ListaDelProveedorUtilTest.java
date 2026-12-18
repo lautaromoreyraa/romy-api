@@ -3,6 +3,9 @@ package com.catalogo.api.util;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.catalogo.api.config.ConfiguracionDePoi;
+import org.junit.jupiter.api.BeforeAll;
+
 import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba.Formato;
@@ -21,6 +24,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ListaDelProveedorUtilTest {
+
+    @BeforeAll
+    static void configurarPoi() {
+        new ConfiguracionDePoi().configurar();
+    }
 
     private static LecturaDeLista leer(ListaDelProveedorDePrueba lista) {
         return ListaDelProveedorUtil.leer(lista.comoStream());

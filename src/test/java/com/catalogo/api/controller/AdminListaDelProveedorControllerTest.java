@@ -94,7 +94,7 @@ class AdminListaDelProveedorControllerTest {
         ArgumentCaptor<byte[]> recibido = ArgumentCaptor.forClass(byte[].class);
         verify(importacionDeListaService).iniciar(recibido.capture());
         assertThat(recibido.getValue()).isEqualTo(contenido);
-        verify(listaDelProveedorService, never()).subir(any());
+        verify(listaDelProveedorService, never()).subir(any(), any());
     }
 
     @Test

@@ -14,9 +14,8 @@ import org.springframework.stereotype.Component;
 public class ProductMapperImpl implements ProductMapper {
 
     @Override
-    public ProductResponse toResponse(Product product) {
-        List<ProductVariantResponse> activeVariants = product.getVariants().stream()
-                .filter(ProductVariant::isActive)
+    public ProductResponse toResponse(Product product, List<ProductVariant> variantes) {
+        List<ProductVariantResponse> variants = variantes.stream()
                 .map(variant -> new ProductVariantResponse(variant.getId(), variant.getName(), variant.getPrice()))
                 .toList();
 
@@ -27,7 +26,7 @@ public class ProductMapperImpl implements ProductMapper {
                 product.getImageUrl(),
                 product.getPrice(),
                 product.getCategory().getId(),
-                activeVariants,
+                variants,
                 product.isSinStock());
     }
 
