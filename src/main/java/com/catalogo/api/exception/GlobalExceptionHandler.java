@@ -70,6 +70,12 @@ public class GlobalExceptionHandler {
                 .body(ErrorResponse.of(HttpStatus.CONFLICT.value(), "Conflict", ex.getMessage()));
     }
 
+    @ExceptionHandler(CloudinaryNoConfiguradoException.class)
+    public ResponseEntity<ErrorResponse> handleCloudinaryNoConfigurado(CloudinaryNoConfiguradoException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ErrorResponse.of(HttpStatus.SERVICE_UNAVAILABLE.value(), "Service Unavailable", ex.getMessage()));
+    }
+
     @ExceptionHandler(PlanillaDePreciosException.class)
     public ResponseEntity<ErrorResponse> handlePlanillaDePrecios(PlanillaDePreciosException ex) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)

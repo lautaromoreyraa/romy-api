@@ -658,10 +658,10 @@ class ListaDelProveedorIntegrationTest {
         subirListaParaBuscar();
         assertThat(precioDe(boligrafo)).isEqualByComparingTo("1400.00");
 
-        mockMvc.perform(put("/api/admin/business-config")
+        mockMvc.perform(put("/api/admin/business-config/margen")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(cuerpoDeConfiguracion("50")))
+                        .content(cuerpoDeMargen("50")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.margenPorcentaje").value(50));
 
@@ -704,24 +704,24 @@ class ListaDelProveedorIntegrationTest {
         fechaDePrecios(Instant.parse("2026-01-01T00:00:00Z"));
         Instant antes = Instant.now().minusSeconds(1);
 
-        mockMvc.perform(put("/api/admin/business-config")
+        mockMvc.perform(put("/api/admin/business-config/margen")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(cuerpoDeConfiguracion("55")))
+                        .content(cuerpoDeMargen("55")))
                 .andExpect(status().isOk());
 
         assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isAfter(antes);
     }
 
     @Test
-    void guardarLaConfiguracionSinCambiarElMargenNoTocaLaFechaDePrecios() throws Exception {
+    void guardarElMismoMargenNoTocaLaFechaDePrecios() throws Exception {
         Instant vieja = Instant.parse("2026-01-01T00:00:00Z");
         fechaDePrecios(vieja);
 
-        mockMvc.perform(put("/api/admin/business-config")
+        mockMvc.perform(put("/api/admin/business-config/margen")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(cuerpoDeConfiguracion("40")))
+                        .content(cuerpoDeMargen("40")))
                 .andExpect(status().isOk());
 
         assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isEqualTo(vieja);
@@ -853,15 +853,8 @@ class ListaDelProveedorIntegrationTest {
         businessConfigRepository.save(config);
     }
 
-    private static String cuerpoDeConfiguracion(String margen) {
-        return """
-                {
-                  "name": "Librería Romy",
-                  "logoUrl": null,
-                  "whatsappNumber": "5493624123456",
-                  "currency": "ARS",
-                  "margenPorcentaje": %s
-                }""".formatted(margen);
+    private static String cuerpoDeMargen(String margen) {
+        return "{\"margenPorcentaje\":" + margen + "}";
     }
 
     private Product guardar(String nombre, String codigo, String precio, String imagen) {
