@@ -50,10 +50,9 @@ class ProductMapperImplTest {
     }
 
     @Test
-    void toResponseExponeElCodigoDelProducto() {
-        Product product = Product.builder().id(10L).code("PIZ-01").category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
-
-        assertThat(mapper.toResponse(product).code()).isEqualTo("PIZ-01");
+    void laRespuestaPublicaNoTieneElCodigoDelProveedor() {
+        assertThat(Arrays.stream(ProductResponse.class.getRecordComponents()).map(RecordComponent::getName))
+                .doesNotContain("code", "codigo");
     }
 
     @Test
@@ -67,17 +66,13 @@ class ProductMapperImplTest {
     void unProductoSinCodigoSeExponeConCodigoNull() {
         Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
 
-        assertThat(mapper.toResponse(product).code()).isNull();
         assertThat(mapper.toAdminResponse(product).code()).isNull();
     }
 
     @Test
-    void elCodigoVaInmediatamenteDespuesDelIdEnLasDosRespuestas() {
-        assertThat(Arrays.stream(ProductResponse.class.getRecordComponents()).map(RecordComponent::getName).limit(2))
-                .containsExactly("id", "code");
+    void elCodigoVaInmediatamenteDespuesDelIdEnLaRespuestaDelPanel() {
         assertThat(Arrays.stream(AdminProductResponse.class.getRecordComponents()).map(RecordComponent::getName).limit(2))
                 .containsExactly("id", "code");
-        assertThat(ProductResponse.class.getRecordComponents()[1].getType()).isEqualTo(String.class);
         assertThat(AdminProductResponse.class.getRecordComponents()[1].getType()).isEqualTo(String.class);
     }
 

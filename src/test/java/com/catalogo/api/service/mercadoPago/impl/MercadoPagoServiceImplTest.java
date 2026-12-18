@@ -62,6 +62,7 @@ class MercadoPagoServiceImplTest {
         servicio = new MercadoPagoServiceImpl(
                 "http://127.0.0.1:" + servidor.getAddress().getPort(),
                 "token-de-prueba",
+                "secreto-del-webhook",
                 "https://sitio.test/",
                 "https://api.test",
                 json);
@@ -74,7 +75,8 @@ class MercadoPagoServiceImplTest {
 
     @Test
     void sinTokenNoEstaConfigurado() {
-        assertThat(new MercadoPagoServiceImpl("http://x", " ", "s", "a", json).configurado()).isFalse();
+        assertThat(new MercadoPagoServiceImpl("http://x", " ", "secreto", "s", "a", json).configurado()).isFalse();
+        assertThat(new MercadoPagoServiceImpl("http://x", "token", " ", "s", "a", json).configurado()).isFalse();
         assertThat(servicio.configurado()).isTrue();
     }
 

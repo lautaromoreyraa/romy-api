@@ -2,6 +2,7 @@ package com.catalogo.api.mapper.pedido.impl;
 
 import com.catalogo.api.domain.LineaDePedido;
 import com.catalogo.api.domain.Pedido;
+import com.catalogo.api.dto.response.LineaDePedidoPublicaResponse;
 import com.catalogo.api.dto.response.LineaDePedidoResponse;
 import com.catalogo.api.dto.response.PedidoAdminResponse;
 import com.catalogo.api.dto.response.PedidoPublicoResponse;
@@ -21,7 +22,7 @@ public class PedidoMapperImpl implements PedidoMapper {
                 pedido.getNumero(),
                 pedido.getEstado(),
                 pedido.getFormaDeEntrega(),
-                lineas(pedido),
+                pedido.getLineas().stream().map(PedidoMapperImpl::lineaPublica).toList(),
                 pedido.getCostoDeEnvio(),
                 pedido.getTotal(),
                 link,
@@ -73,6 +74,16 @@ public class PedidoMapperImpl implements PedidoMapper {
                 linea.getId(),
                 linea.getProductoId(),
                 linea.getCodigo(),
+                linea.getNombre(),
+                linea.getPrecioUnitario(),
+                linea.getCantidad(),
+                linea.subtotal());
+    }
+
+    private static LineaDePedidoPublicaResponse lineaPublica(LineaDePedido linea) {
+        return new LineaDePedidoPublicaResponse(
+                linea.getId(),
+                linea.getProductoId(),
                 linea.getNombre(),
                 linea.getPrecioUnitario(),
                 linea.getCantidad(),

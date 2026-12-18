@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.repository.BusinessConfigRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import java.math.BigDecimal;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;

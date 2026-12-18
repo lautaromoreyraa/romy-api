@@ -50,6 +50,13 @@ class ReglasDeCapasTest {
             .allowEmptyShould(true);
 
     @ArchTest
+    static final ArchRule losPedidosNoUsanElAreaDelLoginDelPanel = noClasses()
+            .that().resideInAPackage(BASE + ".service.pedido..")
+            .should().dependOnClassesThat().resideInAPackage(BASE + ".service.adminAuth..")
+            .because("la verificación humana de los pedidos vive en un área propia de service: "
+                    + "el login del panel puede usarla, pero los pedidos no dependen de la autenticación del panel");
+
+    @ArchTest
     static final ArchRule sinCiclosEntreCapas = slices()
             .matching(BASE + ".(*)..")
             .should().beFreeOfCycles()

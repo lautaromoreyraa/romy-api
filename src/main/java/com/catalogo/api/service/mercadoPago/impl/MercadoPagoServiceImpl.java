@@ -38,6 +38,7 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
 
     private final String api;
     private final String token;
+    private final String secretoDelWebhook;
     private final String urlDelSitio;
     private final String urlDeLaApi;
     private final ObjectMapper json;
@@ -46,11 +47,13 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
     public MercadoPagoServiceImpl(
             @Value("${app.mercadopago.api-url}") String api,
             @Value("${app.mercadopago.access-token}") String token,
+            @Value("${app.mercadopago.webhook-secret}") String secretoDelWebhook,
             @Value("${app.sitio.url}") String urlDelSitio,
             @Value("${app.api.url}") String urlDeLaApi,
             ObjectMapper json) {
         this.api = sinBarraFinal(api);
         this.token = token == null ? "" : token.strip();
+        this.secretoDelWebhook = secretoDelWebhook == null ? "" : secretoDelWebhook.strip();
         this.urlDelSitio = sinBarraFinal(urlDelSitio);
         this.urlDeLaApi = sinBarraFinal(urlDeLaApi);
         this.json = json;
@@ -58,7 +61,7 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
 
     @Override
     public boolean configurado() {
-        return !token.isEmpty();
+        return !token.isEmpty() && !secretoDelWebhook.isEmpty();
     }
 
     @Override

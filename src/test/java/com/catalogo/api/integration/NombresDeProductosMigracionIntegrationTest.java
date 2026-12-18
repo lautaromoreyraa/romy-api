@@ -3,7 +3,7 @@ package com.catalogo.api.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;

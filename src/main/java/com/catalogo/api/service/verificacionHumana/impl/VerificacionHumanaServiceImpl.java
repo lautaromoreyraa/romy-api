@@ -1,7 +1,7 @@
-package com.catalogo.api.service.adminAuth.impl;
+package com.catalogo.api.service.verificacionHumana.impl;
 
 import com.catalogo.api.exception.VerificacionHumanaException;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.util.TurnstileUtil;
 import java.net.URI;
 import java.net.URLEncoder;

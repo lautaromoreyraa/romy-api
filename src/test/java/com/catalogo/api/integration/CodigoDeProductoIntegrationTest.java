@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
 import java.math.BigDecimal;
@@ -262,6 +262,52 @@ class CodigoDeProductoIntegrationTest {
 
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void elCatalogoPublicoNoExponeElCodigoDelProveedorNiEnElListadoNiEnElDetalle() throws Exception {
+        String codigo = "PRV-" + System.nanoTime();
+        long id = idDe(crear(cuerpo("Cuaderno del proveedor", codigo)).andExpect(status().isCreated()).andReturn());
+
+        String listado = mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode delListado = null;
+        for (JsonNode producto : objectMapper.readTree(listado)) {
+            if (producto.get("id").asLong() == id) {
+                delListado = producto;
+            }
+        }
+        assertThat(delListado).isNotNull();
+        assertThat(delListado.has("code")).isFalse();
+        assertThat(delListado.has("codigo")).isFalse();
+        assertThat(listado).doesNotContain(codigo);
+
+        String detalle = mockMvc.perform(get("/api/products/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.codigo").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(detalle).doesNotContain(codigo);
+    }
+
+    @Test
+    void elPanelSigueMostrandoElCodigoDelProveedor() throws Exception {
+        String codigo = "PNL-" + System.nanoTime();
+        long id = idDe(crear(cuerpo("Cuaderno del panel", codigo)).andExpect(status().isCreated()).andReturn());
+
+        JsonNode listado = objectMapper.readTree(mockMvc.perform(get("/api/admin/products")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode delPanel = null;
+        for (JsonNode producto : listado) {
+            if (producto.get("id").asLong() == id) {
+                delPanel = producto;
+            }
+        }
+        assertThat(delPanel).isNotNull();
+        assertThat(delPanel.get("code").asString()).isEqualTo(codigo);
     }
 
     private Product producto(String nombre, String codigo) {

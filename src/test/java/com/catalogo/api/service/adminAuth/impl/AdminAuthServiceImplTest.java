@@ -18,7 +18,7 @@ import com.catalogo.api.dto.response.LoginResponse;
 import com.catalogo.api.exception.DemasiadosIntentosException;
 import com.catalogo.api.exception.VerificacionHumanaException;
 import com.catalogo.api.service.adminAuth.LimiteDeIntentosService;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.jwt.IssuedToken;
 import com.catalogo.api.service.jwt.JwtService;
 import java.time.Instant;
