@@ -39,11 +39,12 @@ import com.catalogo.api.fixture.RelojDePrueba;
 import com.catalogo.api.mapper.pedido.impl.PedidoMapperImpl;
 import com.catalogo.api.repository.PedidoRepository;
 import com.catalogo.api.repository.ProductRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.aviso.AvisoService;
 import com.catalogo.api.service.mercadoPago.MercadoPagoService;
 import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
 import com.catalogo.api.service.pedido.LimiteDePedidosService;
+import com.catalogo.api.util.TelefonoUtil;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -158,7 +159,7 @@ class PedidoServiceImplTest {
 
     private static PedidoRequest pedidoEn(FormaDeEntrega forma, String direccion, Double latitud, Double longitud,
                                           LineaDePedidoRequest... lineas) {
-        return new PedidoRequest(TURNSTILE, "Ana Pérez", "0362 15 4123456", forma, direccion, "Tocar timbre",
+        return new PedidoRequest(TURNSTILE, "Ana Pérez", "0362 15 4632790", forma, direccion, "Tocar timbre",
                 Arrays.asList(lineas), latitud, longitud);
     }
 
@@ -188,7 +189,7 @@ class PedidoServiceImplTest {
                 .numero(NUMERO)
                 .idPublico(ID_PUBLICO)
                 .nombreDelCliente("Ana Pérez")
-                .telefono("5493624123456")
+                .telefono("5493624632790")
                 .formaDeEntrega(forma)
                 .direccion(forma == FormaDeEntrega.ENVIO ? "Calle 1 123" : null)
                 .latitud(forma == FormaDeEntrega.ENVIO ? new BigDecimal("-27.451300") : null)
@@ -326,7 +327,7 @@ class PedidoServiceImplTest {
     void guardaElTelefonoNormalizado() {
         servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(11L, 1)), IP);
 
-        assertThat(guardado().getTelefono()).isEqualTo("5493624123456");
+        assertThat(guardado().getTelefono()).isEqualTo("5493624632790");
     }
 
     @Test
@@ -374,23 +375,39 @@ class PedidoServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"362 4111111", "11 51234567", "351 9876543", "361 4582937"})
+    @ValueSource(strings = {"362 4111111", "11 51234567", "351 9876543", "361 4582937", "3756 123456", "3756 456789", "362 4123456", "200 4123456"})
     void unCelularDeRellenoOConCaracteristicaInexistenteDaElMismoErrorDelCampoTelefono(String telefono) {
         assertThatThrownBy(() -> servicio.crear(pedidoConTelefono(telefono), IP))
                 .isInstanceOfSatisfying(CampoInvalidoException.class, error -> {
                     assertThat(error.getCampo()).isEqualTo("telefono");
                     assertThat(error.getMessage())
-                            .isEqualTo("Escribí un celular argentino con la característica, por ejemplo 362 4123456.");
+                            .startsWith("Escribí un celular argentino con la característica, por ejemplo ");
                 });
 
         noGuardoNiAviso();
     }
 
     @Test
-    void unPedidoConElCelularDelEjemploSeGuardaNormalizado() {
-        servicio.crear(pedidoConTelefono("3624123456"), IP);
+    void elCelularDelEjemploDelMensajeDeErrorEsUnCelularQueLaApiAcepta() {
+        String ejemplo = mensajeDelCampoTelefono().replaceAll(".*por ejemplo ", "").replaceAll("\\.$", "");
 
-        assertThat(guardado().getTelefono()).isEqualTo("5493624123456");
+        assertThat(TelefonoUtil.normalizar(ejemplo)).isPresent();
+    }
+
+    private String mensajeDelCampoTelefono() {
+        try {
+            servicio.crear(pedidoConTelefono("362 4111111"), IP);
+        } catch (CampoInvalidoException error) {
+            return error.getMessage();
+        }
+        throw new AssertionError("Un celular de relleno tendría que rechazarse");
+    }
+
+    @Test
+    void unPedidoConElCelularDelEjemploSeGuardaNormalizado() {
+        servicio.crear(pedidoConTelefono("3624632790"), IP);
+
+        assertThat(guardado().getTelefono()).isEqualTo("5493624632790");
     }
 
     @Test
@@ -714,7 +731,7 @@ class PedidoServiceImplTest {
 
         assertThat(detalle.idPublico()).isEqualTo(ID_PUBLICO);
         assertThat(detalle.nombreDelCliente()).isEqualTo("Ana Pérez");
-        assertThat(detalle.telefono()).isEqualTo("5493624123456");
+        assertThat(detalle.telefono()).isEqualTo("5493624632790");
         assertThat(detalle.direccion()).isEqualTo("Calle 1 123");
         assertThat(detalle.nota()).isEqualTo("Tocar timbre");
         assertThat(detalle.lineas()).hasSize(2);

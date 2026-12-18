@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -83,6 +84,9 @@ public class Pedido {
     @OrderBy("id ASC")
     @Builder.Default
     private List<LineaDePedido> lineas = new ArrayList<>();
+
+    @Version
+    private Long version;
 
     @Column(name = "creado_en", nullable = false, updatable = false)
     private Instant creadoEn;

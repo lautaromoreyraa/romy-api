@@ -21,7 +21,7 @@ import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.pedido.PedidoMapper;
 import com.catalogo.api.repository.PedidoRepository;
 import com.catalogo.api.repository.ProductRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.aviso.AvisoService;
 import com.catalogo.api.service.mercadoPago.MercadoPagoService;
 import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,14 +65,13 @@ public class PedidoServiceImpl implements PedidoService {
     private final Clock reloj;
 
     @Override
-    @Transactional
     public PedidoCreadoResponse crear(PedidoRequest request, String ip) {
         limiteDePedidos.registrar(ip);
         verificacionHumana.verificar(request.turnstileToken(), ip);
 
         String telefono = TelefonoUtil.normalizar(request.telefono())
                 .orElseThrow(() -> new CampoInvalidoException(
-                        "telefono", "Escribí un celular argentino con la característica, por ejemplo 362 4123456."));
+                        "telefono", "Escribí un celular argentino con la característica, por ejemplo 362 4632790."));
         String direccion = request.formaDeEntrega() == FormaDeEntrega.ENVIO ? textoOpcional(request.direccion()) : null;
         if (request.formaDeEntrega() == FormaDeEntrega.ENVIO && direccion == null) {
             throw new CampoInvalidoException("direccion", "Escribí la dirección de entrega.");
@@ -125,7 +125,6 @@ public class PedidoServiceImpl implements PedidoService {
     }
 
     @Override
-    @Transactional
     public PedidoAdminResponse confirmar(Long numero, ConfirmacionDePedidoRequest request) {
         Pedido pedido = buscar(numero);
         if (pedido.getEstado() != EstadoDePedido.NUEVO) {
@@ -166,7 +165,11 @@ public class PedidoServiceImpl implements PedidoService {
         pedido.setPreferenciaId(preferencia.id());
         pedido.setLinkDePago(preferencia.linkDePago());
 
-        return pedidoMapper.toAdminResponse(pedidoRepository.saveAndFlush(pedido));
+        try {
+            return pedidoMapper.toAdminResponse(pedidoRepository.saveAndFlush(pedido));
+        } catch (OptimisticLockingFailureException e) {
+            throw new ConflictException("El pedido #" + numero + " cambió mientras lo confirmabas. Volvé a abrirlo.");
+        }
     }
 
     @Override

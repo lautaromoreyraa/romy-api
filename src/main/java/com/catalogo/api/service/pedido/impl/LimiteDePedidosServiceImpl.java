@@ -7,11 +7,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class LimiteDePedidosServiceImpl implements LimiteDePedidosService {
 
     private static final int PEDIDOS_POR_HORA = 5;
@@ -19,22 +21,18 @@ public class LimiteDePedidosServiceImpl implements LimiteDePedidosService {
     private static final int TOPE_DE_IPS = 10_000;
 
     private final Clock reloj;
-    private final Map<String, Deque<Instant>> pedidosPorIp = new HashMap<>();
-
-    public LimiteDePedidosServiceImpl(Clock reloj) {
-        this.reloj = reloj;
-    }
+    private final Map<String, Deque<Instant>> pedidosPorIp = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Deque<Instant>> masVieja) {
+            return size() > TOPE_DE_IPS;
+        }
+    };
 
     @Override
     public synchronized void registrar(String ip) {
         Instant ahora = reloj.instant();
-        Instant desde = ahora.minus(VENTANA);
-        if (pedidosPorIp.size() >= TOPE_DE_IPS) {
-            pedidosPorIp.values().forEach(pedidos -> descartarViejos(pedidos, desde));
-            pedidosPorIp.values().removeIf(Deque::isEmpty);
-        }
         Deque<Instant> recientes = pedidosPorIp.computeIfAbsent(ip, clave -> new ArrayDeque<>());
-        descartarViejos(recientes, desde);
+        descartarViejos(recientes, ahora.minus(VENTANA));
         if (recientes.size() >= PEDIDOS_POR_HORA) {
             throw new DemasiadosIntentosException("Hiciste muchos pedidos seguidos. Probá de nuevo en una hora.");
         }

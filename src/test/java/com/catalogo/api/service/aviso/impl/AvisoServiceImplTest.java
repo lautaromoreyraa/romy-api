@@ -65,6 +65,24 @@ class AvisoServiceImplTest {
     }
 
     @Test
+    void elAvisoDePedidoNuevoSeEnviaSinVistaPreviaDeEnlaces() {
+        servicio("token", "chat-1").pedidoNuevo(pedido());
+
+        assertThat(cuerpos.getFirst()).satisfiesAnyOf(
+                cuerpo -> assertThat(cuerpo).contains("disable_web_page_preview=true"),
+                cuerpo -> assertThat(cuerpo.replace(" ", "")).contains("link_preview_options={\"is_disabled\":true}"));
+    }
+
+    @Test
+    void elAvisoDePedidoPagadoSeEnviaSinVistaPreviaDeEnlaces() {
+        servicio("token", "chat-1").pedidoPagado(pedido());
+
+        assertThat(cuerpos.getFirst()).satisfiesAnyOf(
+                cuerpo -> assertThat(cuerpo).contains("disable_web_page_preview=true"),
+                cuerpo -> assertThat(cuerpo.replace(" ", "")).contains("link_preview_options={\"is_disabled\":true}"));
+    }
+
+    @Test
     void sinTokenNoAvisaNiRompe() {
         assertThatCode(() -> servicio("", "chat-1").pedidoNuevo(pedido())).doesNotThrowAnyException();
 

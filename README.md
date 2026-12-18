@@ -35,9 +35,10 @@ src/main/resources/
 ├── application-dev.yml      base local de docker-compose.yml
 ├── application-prod.yml     base de producción por variables
 └── db/
-    ├── migration/           V1…V13 de Flyway
+    ├── migration/           V1…V16 de Flyway en SQL (salvo V14)
     └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
 
+src/main/java/db/migration/      V14, en Java: armoniza los nombres de los productos
 src/test/java/com/catalogo/api/  espeja main, más fixture/ y las reglas de ArchUnit
 .railway/                        configuración del servicio en Railway y el SDK que la evalúa
 .github/workflows/               verificación de cada PR
@@ -75,7 +76,7 @@ flowchart LR
 
 **Flujo de una escritura del panel:** el pedido pasa primero por `AccessJwtFilter` (si `ACCESS_JWT_MODE=enforce`, exige el token de Cloudflare Access) y después por `JwtAuthenticationFilter` (token propio del login). El service valida y persiste; los errores salen siempre con el mismo `ErrorResponse`.
 
-**Flujo de un pedido:** `POST /api/pedidos` pasa por el límite por IP (`LimiteDePedidosService`, 5 por hora) y Turnstile antes de validar nada. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular y exige que sea un celular argentino real según libphonenumber, sin números de relleno como seis dígitos iguales o una escalera al final (`util/TelefonoUtil`), exige con envío las coordenadas de la dirección elegida dentro del Gran Resistencia (`util/ZonaDeEnvioUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano con el número, el nombre y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado) (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron.
+**Flujo de un pedido:** `POST /api/pedidos` exige el token de Turnstile y pasa por el límite por IP (`LimiteDePedidosService`) y por Turnstile (`service/verificacionHumana`, la misma que usa el login) antes de validar nada. Las llamadas a Cloudflare y a Mercado Pago corren fuera de toda transacción, para no retener conexiones de la base mientras esperan. `PedidoService` pone los precios del servidor (precio base más variantes), normaliza el celular y exige que sea un celular argentino real según libphonenumber, sin números de relleno como seis dígitos iguales o una escalera de seis al final (`util/TelefonoUtil`), exige con envío las coordenadas de la dirección elegida dentro del Gran Resistencia (`util/ZonaDeEnvioUtil`) y guarda el pedido en `NUEVO`; `AvisoService` avisa por Telegram después del commit, sin teléfono, dirección ni nota: texto plano sin vista previa de enlaces, con el número, el nombre en una sola línea y si retira o va con envío, una línea por producto, el total y el enlace al pedido en el panel («Ver y confirmar» en el nuevo, «Ver el pedido» en el pagado); un pedido largo se recorta por debajo del límite de Telegram con «y N productos más» (`util/MensajeDeTelegramUtil`). Desde el panel, confirmar baja cantidades, suma el envío y crea la preferencia de Checkout Pro (`service/mercadoPago`), que vence a las 24 h y excluye los medios en efectivo. Confirmar exige `MP_ACCESS_TOKEN` y `MP_WEBHOOK_SECRET`. El webhook de Mercado Pago se acepta sólo con la firma `x-signature` válida y reciente (`util/FirmaDeMercadoPagoUtil`); después se vuelve a consultar el pago y el pedido pasa a `PAGADO` sólo si está aprobado y el monto, la moneda y el estado coinciden. Cada pago aprobado se guarda una vez (`pago_de_mercado_pago`), porque Mercado Pago repite los avisos. Una tarea programada pasa a `VENCIDO` cada hora los confirmados que no se pagaron. `pedido.version` (`@Version`) evita que dos cambios simultáneos se pisen: el segundo da 409.
 
 ```mermaid
 stateDiagram-v2
@@ -97,10 +98,10 @@ erDiagram
     product ||--o{ product_variant : "agregados opcionales"
     business_config { string name; string logo_url; string whatsapp_number; string currency; string direccion; string localidad; string provincia; string horarios; datetime precios_actualizados_en; decimal margen_porcentaje }
     category { string name; int sort_order; bool active }
-    product { string code; string name; string description; string image_url; decimal price; bool active }
+    product { string code; string name; string description; string image_url; decimal price; bool active; bool sin_stock }
     product_variant { string name; decimal price; bool active }
     pedido ||--|{ linea_de_pedido : "precios congelados"
-    pedido { string id_publico; string estado; string telefono; decimal costo_de_envio; decimal total; string link_de_pago }
+    pedido { string id_publico; string estado; bigint version; string telefono; decimal costo_de_envio; decimal total; string link_de_pago }
     linea_de_pedido { bigint producto_id; string nombre; decimal precio_unitario; int cantidad }
     pago_de_mercado_pago { string pago_id; bigint pedido_numero; decimal monto; bool coincide }
 ```
@@ -117,10 +118,10 @@ erDiagram
 |---|---|---|
 | GET | `/api/config` | datos públicos del negocio: dirección, localidad, provincia, horarios y fecha de la última actualización de precios (sin el margen) |
 | GET | `/api/categories` | categorías activas, ordenadas |
-| GET | `/api/products` | productos activos con sus variantes activas; filtro opcional `?categoryId=` |
+| GET | `/api/products` | productos activos con sus variantes activas, sin el código del proveedor; filtro opcional `?categoryId=` |
 | GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |
-| POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 403 sin Turnstile, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven (con envío, la dirección lleva `latitud` y `longitud` dentro del Gran Resistencia) o con el nombre del producto si está sin stock |
-| GET | `/api/pedidos/{idPublico}` | estado, líneas y total, más el link de pago si está confirmado; sin datos del cliente |
+| POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 400 sin token de Turnstile, 403 si Turnstile lo rechaza, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven (con envío, la dirección lleva `latitud` y `longitud` dentro del Gran Resistencia) o con el nombre del producto si está sin stock |
+| GET | `/api/pedidos/{idPublico}` | estado, líneas (sin el código del proveedor) y total, más el link de pago si está confirmado; sin datos del cliente |
 | POST | `/api/webhooks/mercadopago` | aviso de Mercado Pago (`?data.id=&type=`, headers `x-signature` y `x-request-id`); 401 con firma inválida |
 | GET | `/actuator/health` | `UP` o `DOWN`, sin detalles |
 
@@ -138,9 +139,9 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
 | PUT | `/api/admin/products/{id}/sin-stock` | `{sinStock}`: cambia sólo ese dato |
 | POST | `/api/admin/precios/sincronizar` | trae los precios de la planilla y devuelve qué cambió |
-| GET | `/api/admin/pedidos` | lista, con los nuevos primero; filtro opcional `?estado=` |
+| GET | `/api/admin/pedidos` | los 200 más recientes, con los nuevos primero; filtro opcional `?estado=` |
 | GET | `/api/admin/pedidos/{numero}` | detalle con los datos del cliente y la historia de estados |
-| POST | `/api/admin/pedidos/{numero}/confirmar` | `{lineas: [{lineaId, cantidad}], costoDeEnvio}`: crea el link de pago; 409 si no está nuevo o falta Mercado Pago, 502 si Mercado Pago falla |
+| POST | `/api/admin/pedidos/{numero}/confirmar` | `{lineas: [{lineaId, cantidad}], costoDeEnvio}`: crea el link de pago; 409 si no está nuevo, si falta Mercado Pago o si el pedido cambió mientras se confirmaba, 502 si Mercado Pago falla |
 | POST | `/api/admin/pedidos/{numero}/rechazar` · `/entregar` | cambia el estado; 409 si la transición no corresponde |
 
 **Precios desde una planilla.** Cada producto puede tener un `code` único (sin distinguir mayúsculas). Si `PRECIOS_PLANILLA_URL` apunta a una planilla de Google publicada como CSV, con columnas `Código` y `Precio` (las demás se ignoran), `service/precio` la descarga, la interpreta entera y recién entonces pisa el precio base de cada producto cuyo código aparece; las variantes no se tocan. Los precios se leen como los escribe una planilla en es-AR (`$ 1.234,50`) o en en-US (`1,234.50`). El catálogo público vuelve a leerla cuando venció la vigencia y, si Google no responde, sigue con los precios de la base. El panel la fuerza con `POST /api/admin/precios/sincronizar`, que devuelve los precios actualizados y sin cambios, los códigos que no tiene ningún producto y las filas para revisar. La descarga sigue redirecciones y tiene tope de 5 segundos y 2 MB.
@@ -177,7 +178,7 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | cuenta de Cloudinary para las fotos del proveedor. Vacías, no se copian fotos |
 | `CLOUDINARY_CARPETA` | carpeta de las fotos en Cloudinary; default `romy` |
 | `MP_ACCESS_TOKEN` | access token de la aplicación de Mercado Pago de la librería. Vacío, no se puede confirmar un pedido |
-| `MP_WEBHOOK_SECRET` | clave secreta de los webhooks de Mercado Pago. Vacía, todo aviso da 401 |
+| `MP_WEBHOOK_SECRET` | clave secreta de los webhooks de Mercado Pago. Vacía, todo aviso da 401 y no se puede confirmar un pedido |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | bot y chat que reciben los avisos de pedidos. Vacíos, no se avisa |
 | `APP_SITIO_URL`, `APP_PANEL_URL`, `APP_API_URL` | direcciones públicas del sitio (vuelta de Mercado Pago), del panel (enlace del aviso) y de la API (webhook) |
 

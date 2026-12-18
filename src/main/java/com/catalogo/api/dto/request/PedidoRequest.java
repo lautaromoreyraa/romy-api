@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record PedidoRequest(
-        String turnstileToken,
+        @NotBlank @Size(max = 2048) String turnstileToken,
         @NotBlank @Size(min = 2, max = 60) String nombre,
         @NotBlank @Size(max = 40) String telefono,
         @NotNull FormaDeEntrega formaDeEntrega,

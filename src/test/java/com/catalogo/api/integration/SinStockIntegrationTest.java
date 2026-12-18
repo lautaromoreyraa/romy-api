@@ -13,7 +13,7 @@ import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;

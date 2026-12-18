@@ -13,7 +13,7 @@ import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.precio.DescargaDePlanillaService;

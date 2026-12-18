@@ -13,7 +13,7 @@ public final class TelefonoUtil {
     private static final int DIGITOS_NACIONALES = 10;
     private static final int DIGITOS_CON_QUINCE = 12;
     private static final int IGUALES_DE_RELLENO = 6;
-    private static final int LARGO_DE_ESCALERA = 7;
+    private static final int LARGO_DE_ESCALERA = 6;
     private static final String ESCALERA = "0123456789";
     private static final Set<PhoneNumberType> TIPOS_DE_CELULAR =
             Set.of(PhoneNumberType.MOBILE, PhoneNumberType.FIXED_LINE_OR_MOBILE);
@@ -73,9 +73,9 @@ public final class TelefonoUtil {
         if (final6.chars().distinct().count() == 1) {
             return true;
         }
-        String final7 = nacional.substring(nacional.length() - LARGO_DE_ESCALERA);
+        String finalEnEscalera = nacional.substring(nacional.length() - LARGO_DE_ESCALERA);
         String alReves = new StringBuilder(ESCALERA).reverse().toString();
-        return ESCALERA.contains(final7) || alReves.contains(final7);
+        return ESCALERA.contains(finalEnEscalera) || alReves.contains(finalEnEscalera);
     }
 
     private static String sinQuince(String digitos) {

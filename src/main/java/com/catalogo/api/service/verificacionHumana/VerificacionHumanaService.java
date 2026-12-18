@@ -1,4 +1,4 @@
-package com.catalogo.api.service.adminAuth;
+package com.catalogo.api.service.verificacionHumana;
 
 public interface VerificacionHumanaService {
 

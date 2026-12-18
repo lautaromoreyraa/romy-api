@@ -22,7 +22,6 @@ public class ProductMapperImpl implements ProductMapper {
 
         return new ProductResponse(
                 product.getId(),
-                product.getCode(),
                 product.getName(),
                 product.getDescription(),
                 product.getImageUrl(),
