@@ -38,7 +38,6 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - run: ./mvnw -B -ntp dependency:resolve
       - name: Trivy
         env:
           VERSION: 0.76.2
