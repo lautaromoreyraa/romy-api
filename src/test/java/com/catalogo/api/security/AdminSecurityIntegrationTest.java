@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import com.catalogo.api.fixture.FixtureDeMysql;
+import com.catalogo.api.service.jwt.JwtService;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -62,6 +63,9 @@ class AdminSecurityIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JwtService jwtService;
 
     @BeforeEach
     void ensureBusinessConfigExists() {
@@ -130,6 +134,18 @@ class AdminSecurityIntegrationTest {
                         .content(validBusinessConfigBody("Actualizado con token real")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Actualizado con token real"));
+    }
+
+    @Test
+    void unTokenBienFirmadoParaOtroUsuarioQueElDelPanelDevuelve401() throws Exception {
+        String deOtroUsuario = jwtService.issueToken("usuario-anterior", false).token();
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .header("Authorization", "Bearer " + deOtroUsuario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBusinessConfigBody("Con el token de otro usuario")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Unauthorized"));
     }
 
     @Test

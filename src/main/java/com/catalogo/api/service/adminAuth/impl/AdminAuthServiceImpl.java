@@ -1,6 +1,8 @@
 package com.catalogo.api.service.adminAuth.impl;
 
 import com.catalogo.api.dto.request.LoginRequest;
+import com.catalogo.api.exception.DemasiadosIntentosException;
+import com.catalogo.api.exception.VerificacionHumanaException;
 import com.catalogo.api.dto.response.LoginResponse;
 import com.catalogo.api.service.adminAuth.AdminAuthService;
 import com.catalogo.api.service.adminAuth.LimiteDeIntentosService;
@@ -41,8 +43,15 @@ public class AdminAuthServiceImpl implements AdminAuthService {
 
     @Override
     public LoginResponse login(LoginRequest request, String ip) {
-        limiteDeIntentos.exigirNoBloqueada(ip);
-        verificacionHumana.verificar(request.turnstileToken(), ip);
+        if (!limiteDeIntentos.reservarIntento(ip)) {
+            throw new DemasiadosIntentosException();
+        }
+        try {
+            verificacionHumana.verificar(request.turnstileToken(), ip, "login");
+        } catch (VerificacionHumanaException e) {
+            limiteDeIntentos.cancelarReserva(ip);
+            throw e;
+        }
 
         boolean usernameMatches = MessageDigest.isEqual(
                 adminUsername.getBytes(StandardCharsets.UTF_8),
@@ -50,11 +59,10 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         boolean passwordMatches = passwordEncoder.matches(request.password(), adminPasswordHash);
 
         if (!usernameMatches || !passwordMatches) {
-            limiteDeIntentos.registrarFallo(ip);
             throw new BadCredentialsException("Usuario o contraseña incorrectos");
         }
 
-        limiteDeIntentos.registrarExito(ip);
+        limiteDeIntentos.liberarIntento(ip);
         IssuedToken issued = jwtService.issueToken(adminUsername, request.recordarDispositivo());
         return new LoginResponse(issued.token(), issued.expiresAt());
     }

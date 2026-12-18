@@ -3,6 +3,7 @@ package com.catalogo.api.service.foto.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -58,6 +60,16 @@ class FotosDeProveedorServiceImplTest {
                     .findFirst();
         });
         when(productRepository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(productRepository.guardarImagenSiFalta(anyLong(), anyString())).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            String url = invocation.getArgument(1);
+            return productos.stream()
+                    .filter(producto -> producto.getId().equals(id))
+                    .filter(producto -> producto.getImageUrl() == null || producto.getImageUrl().isBlank())
+                    .peek(producto -> producto.setImageUrl(url))
+                    .mapToInt(producto -> 1)
+                    .sum();
+        });
 
         registro = new ListAppender<>();
         registro.start();
@@ -89,24 +101,46 @@ class FotosDeProveedorServiceImplTest {
     }
 
     @Test
-    void subeLaFotoDelProveedorConSuUrlPublicaYElPublicIdDelCodigo() {
-        producto("33754", null);
-
-        servicio().encolar(List.of("33754"));
-
-        verify(subida).subirDesdeUrl(
-                "https://efrenlopezonline.com.ar/Images/Productos/L/33754.jpg", "proveedor-33754");
-    }
-
-    @Test
-    void conLaSubidaBienLePoneLaFotoAlProductoSinFotoYLoGuarda() {
+    void subeLaFotoDelProveedorConUnIdentificadorDelProductoQueNoLlevaElCodigo() {
         Product boligrafo = producto("33754", null);
 
         servicio().encolar(List.of("33754"));
 
-        assertThat(boligrafo.getImageUrl())
-                .isEqualTo("https://res.cloudinary.com/romy/image/upload/romy/proveedor-33754.jpg");
-        verify(productRepository).save(boligrafo);
+        verify(subida).subirDesdeUrl(
+                "https://efrenlopezonline.com.ar/Images/Productos/L/33754.jpg", "producto-" + boligrafo.getId());
+    }
+
+    @Test
+    void elIdentificadorPublicoDeLaFotoNuncaContieneElCodigoDelProveedor() {
+        producto("33754", null);
+        ArgumentCaptor<String> identificador = ArgumentCaptor.forClass(String.class);
+
+        servicio().encolar(List.of("33754"));
+
+        verify(subida).subirDesdeUrl(anyString(), identificador.capture());
+        assertThat(identificador.getValue()).doesNotContain("33754").doesNotContain("proveedor");
+    }
+
+    @Test
+    void conLaSubidaBienGuardaSoloLaUrlDeLaImagenDelProductoSinFoto() {
+        Product boligrafo = producto("33754", null);
+        String url = "https://res.cloudinary.com/romy/image/upload/romy/producto-" + boligrafo.getId() + ".jpg";
+
+        servicio().encolar(List.of("33754"));
+
+        verify(productRepository).guardarImagenSiFalta(boligrafo.getId(), url);
+        assertThat(boligrafo.getImageUrl()).isEqualTo(url);
+    }
+
+    @Test
+    void laFotoNuncaSeGuardaReescribiendoElProductoEntero() {
+        producto("33754", null);
+
+        servicio().encolar(List.of("33754"));
+
+        verify(productRepository, never()).save(any());
+        verify(productRepository, never()).saveAndFlush(any());
+        verify(productRepository, never()).saveAll(any());
     }
 
     @Test
@@ -124,12 +158,13 @@ class FotosDeProveedorServiceImplTest {
         Product boligrafo = producto("33754", null);
         when(subida.subirDesdeUrl(anyString(), anyString())).thenAnswer(invocation -> {
             boligrafo.setImageUrl("https://res.cloudinary.com/romy/image/upload/a-mano.jpg");
-            return "https://res.cloudinary.com/romy/image/upload/romy/proveedor-33754.jpg";
+            return "https://res.cloudinary.com/romy/image/upload/romy/producto-1.jpg";
         });
 
         servicio().encolar(List.of("33754"));
 
         assertThat(boligrafo.getImageUrl()).isEqualTo("https://res.cloudinary.com/romy/image/upload/a-mano.jpg");
+        verify(productRepository, never()).save(any());
     }
 
     @Test
@@ -150,8 +185,8 @@ class FotosDeProveedorServiceImplTest {
 
         servicio().encolar(List.of("33754", "33755"));
 
-        assertThat(uno.getImageUrl()).endsWith("proveedor-33754.jpg");
-        assertThat(otro.getImageUrl()).endsWith("proveedor-33755.jpg");
+        assertThat(uno.getImageUrl()).endsWith("producto-" + uno.getId() + ".jpg");
+        assertThat(otro.getImageUrl()).endsWith("producto-" + otro.getId() + ".jpg");
     }
 
     @Test
@@ -164,7 +199,7 @@ class FotosDeProveedorServiceImplTest {
         assertThatCode(() -> servicio().encolar(List.of("33754", "33755"))).doesNotThrowAnyException();
 
         assertThat(falla.getImageUrl()).isNull();
-        assertThat(sigue.getImageUrl()).endsWith("proveedor-33755.jpg");
+        assertThat(sigue.getImageUrl()).endsWith("producto-" + sigue.getId() + ".jpg");
     }
 
     @Test
@@ -183,7 +218,7 @@ class FotosDeProveedorServiceImplTest {
     void siElProductoYaNoExisteNoGuardaNadaNiFalla() {
         assertThatCode(() -> servicio().encolar(List.of("33754"))).doesNotThrowAnyException();
 
-        verify(productRepository, never()).save(any());
+        verify(productRepository, never()).guardarImagenSiFalta(anyLong(), anyString());
     }
 
     @Test
@@ -195,7 +230,7 @@ class FotosDeProveedorServiceImplTest {
 
         assertThat(encolados).isZero();
         verify(subida, never()).subirDesdeUrl(anyString(), anyString());
-        verify(productRepository, never()).save(any());
+        verify(productRepository, never()).guardarImagenSiFalta(anyLong(), anyString());
     }
 
     @Test
@@ -211,7 +246,7 @@ class FotosDeProveedorServiceImplTest {
             pendientes.removeFirst().run();
         }
 
-        verify(subida, times(1)).subirDesdeUrl(anyString(), eq("proveedor-33754"));
+        verify(subida, times(1)).subirDesdeUrl(anyString(), eq("producto-1"));
     }
 
     @Test
@@ -220,7 +255,7 @@ class FotosDeProveedorServiceImplTest {
 
         servicio().encolar(List.of("33754", "33754"));
 
-        verify(subida, times(1)).subirDesdeUrl(anyString(), eq("proveedor-33754"));
+        verify(subida, times(1)).subirDesdeUrl(anyString(), eq("producto-1"));
     }
 
     @Test
@@ -229,11 +264,11 @@ class FotosDeProveedorServiceImplTest {
         FotosDeProveedorServiceImpl servicio = servicio();
         when(subida.subirDesdeUrl(anyString(), anyString()))
                 .thenThrow(new IllegalStateException("sin foto"))
-                .thenReturn("https://res.cloudinary.com/romy/image/upload/romy/proveedor-33754.jpg");
+                .thenReturn("https://res.cloudinary.com/romy/image/upload/romy/producto-1.jpg");
 
         servicio.encolar(List.of("33754"));
         servicio.encolar(List.of("33754"));
 
-        verify(subida, times(2)).subirDesdeUrl(anyString(), eq("proveedor-33754"));
+        verify(subida, times(2)).subirDesdeUrl(anyString(), eq("producto-1"));
     }
 }

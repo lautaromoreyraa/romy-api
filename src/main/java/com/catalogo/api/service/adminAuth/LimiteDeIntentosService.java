@@ -2,9 +2,9 @@ package com.catalogo.api.service.adminAuth;
 
 public interface LimiteDeIntentosService {
 
-    void exigirNoBloqueada(String ip);
+    boolean reservarIntento(String ip);
 
-    void registrarFallo(String ip);
+    void cancelarReserva(String ip);
 
-    void registrarExito(String ip);
+    void liberarIntento(String ip);
 }

@@ -7,6 +7,9 @@ import com.catalogo.api.service.mercadoPago.MercadoPagoService;
 import com.catalogo.api.service.mercadoPago.PagoConsultado;
 import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,6 +36,7 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
 
     private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(15);
     private static final Pattern ID_DE_PAGO = Pattern.compile("\\d{1,30}");
+    private static final Pattern ID_DE_PREFERENCIA = Pattern.compile("[0-9A-Za-z-]{1,100}");
     private static final ZoneOffset HORA_ARGENTINA = ZoneOffset.ofHours(-3);
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX");
 
@@ -71,7 +75,7 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
             items.add(item(linea.getNombre(), linea.getCantidad(), linea.getPrecioUnitario()));
         }
         if (pedido.getCostoDeEnvio() != null && pedido.getCostoDeEnvio().signum() > 0) {
-            items.add(item("Envío", 1, pedido.getCostoDeEnvio()));
+            items.add(item("Envío", 1, pedido.getCostoDeEnvio().setScale(2, RoundingMode.HALF_UP)));
         }
         String vuelta = urlDelSitio + "/pedido/" + pedido.getIdPublico();
         Map<String, Object> preferencia = new LinkedHashMap<>();
@@ -89,7 +93,7 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
                 .timeout(TIEMPO_MAXIMO)
                 .header("Authorization", "Bearer " + token)
                 .header("Content-Type", "application/json")
-                .header("X-Idempotency-Key", pedido.getIdPublico())
+                .header("X-Idempotency-Key", claveDeIdempotencia(pedido))
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(preferencia)))
                 .build();
         HttpResponse<String> respuesta = enviar(pedidoHttp);
@@ -132,6 +136,32 @@ public class MercadoPagoServiceImpl implements MercadoPagoService {
                 texto(cuerpo, "currency_id"),
                 monto == null || monto.isNull() ? null : monto.decimalValue(),
                 texto(cuerpo, "external_reference")));
+    }
+
+    @Override
+    public void vencerPreferencia(String preferenciaId) {
+        if (preferenciaId == null || !ID_DE_PREFERENCIA.matcher(preferenciaId).matches()) {
+            throw new MercadoPagoException();
+        }
+        Map<String, Object> vencimiento = Map.of(
+                "expires", true,
+                "expiration_date_to", fecha(Instant.now()));
+        HttpRequest pedidoHttp = HttpRequest.newBuilder(URI.create(api + "/checkout/preferences/" + preferenciaId))
+                .timeout(TIEMPO_MAXIMO)
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(vencimiento)))
+                .build();
+        HttpResponse<String> respuesta = enviar(pedidoHttp);
+        if (respuesta.statusCode() / 100 != 2) {
+            throw new MercadoPagoException();
+        }
+    }
+
+    private static String claveDeIdempotencia(Pedido pedido) {
+        String datos = pedido.getIdPublico() + ":" + pedido.getVersion() + ":"
+                + pedido.getTotal().setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return UUID.nameUUIDFromBytes(datos.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private HttpResponse<String> enviar(HttpRequest pedidoHttp) {

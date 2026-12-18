@@ -7,8 +7,14 @@ import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba.Formato;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -282,5 +288,65 @@ class ListaDelProveedorUtilTest {
         assertThatThrownBy(() -> ListaDelProveedorUtil.leer(archivo))
                 .isInstanceOf(ListaDelProveedorInvalidaException.class)
                 .satisfies(error -> assertThat(error.getMessage()).isNotBlank());
+    }
+
+    private static final String NO_ES_UN_EXCEL = "No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).";
+    private static final int MEGA = 1024 * 1024;
+
+    private static byte[] conLaHojaInfladaA(byte[] xlsx, int bytesDeRelleno) throws IOException {
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        try (ZipInputStream entrada = new ZipInputStream(new ByteArrayInputStream(xlsx));
+             ZipOutputStream nuevo = new ZipOutputStream(salida)) {
+            ZipEntry parte;
+            while ((parte = entrada.getNextEntry()) != null) {
+                byte[] contenido = entrada.readAllBytes();
+                if (parte.getName().equals("xl/worksheets/sheet1.xml")) {
+                    contenido = conComentarioDeRelleno(new String(contenido, StandardCharsets.UTF_8), bytesDeRelleno);
+                }
+                nuevo.putNextEntry(new ZipEntry(parte.getName()));
+                nuevo.write(contenido);
+                nuevo.closeEntry();
+            }
+        }
+        return salida.toByteArray();
+    }
+
+    private static byte[] conComentarioDeRelleno(String hoja, int bytesDeRelleno) {
+        String alfabeto = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        Random azar = new Random(42);
+        StringBuilder relleno = new StringBuilder(bytesDeRelleno);
+        for (int i = 0; i < bytesDeRelleno; i++) {
+            relleno.append(alfabeto.charAt(azar.nextInt(alfabeto.length())));
+        }
+        int finDeLaDeclaracion = hoja.indexOf("?>") + 2;
+        return (hoja.substring(0, finDeLaDeclaracion) + "<!--" + relleno + "-->" + hoja.substring(finDeLaDeclaracion))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static ListaDelProveedorDePrueba listaValida() {
+        return ListaDelProveedorDePrueba.delProveedor(Formato.XLSX)
+                .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00");
+    }
+
+    @Test
+    void unExcelConUnaEntradaDeMasDe20MegasDescomprimidaFallaConUnMensajeQueDiceQueEsDemasiadoGrande()
+            throws IOException {
+        byte[] inflado = conLaHojaInfladaA(listaValida().bytes(), 21 * MEGA);
+
+        assertThatThrownBy(() -> ListaDelProveedorUtil.leer(new ByteArrayInputStream(inflado)))
+                .isInstanceOf(ListaDelProveedorInvalidaException.class)
+                .satisfies(error -> {
+                    assertThat(error.getMessage()).isNotEqualTo(NO_ES_UN_EXCEL);
+                    assertThat(error.getMessage()).contains("20 MB");
+                });
+    }
+
+    @Test
+    void unExcelConUnaEntradaDeMenosDe20MegasDescomprimidaSeLee() throws IOException {
+        byte[] grande = conLaHojaInfladaA(listaValida().bytes(), 19 * MEGA);
+
+        LecturaDeLista lectura = ListaDelProveedorUtil.leer(new ByteArrayInputStream(grande));
+
+        assertThat(unica(lectura).codigo()).isEqualTo("33754");
     }
 }

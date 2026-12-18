@@ -51,6 +51,7 @@ class ImportacionDeListaServiceImplTest {
 
     private static final String YA_HAY_UNA_EN_PROCESO = "Ya se está procesando una lista. Esperá a que termine.";
     private static final String ERROR_GENERICO = "No se pudo procesar la lista. Probá de nuevo.";
+    private static final String VENCIDA = "La lista tardó demasiado en procesarse. Subila de nuevo.";
     private static final Instant INICIO = Instant.parse("2026-12-01T12:00:00Z");
     private static final byte[] ARCHIVO = {1, 2, 3, 4};
 
@@ -314,6 +315,42 @@ class ImportacionDeListaServiceImplTest {
         ImportacionDeListaResponse ultima = servicio(pendientes::add).ultima().orElseThrow();
 
         assertThat(ultima.estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+    }
+
+    @Test
+    void siLaImportacionVencioAntesDeEmpezarNoCargaLaListaYQuedaVencida() {
+        when(lista.subir(any())).thenReturn(new SubidaDeListaResponse(1, 1, 0, 0, List.of()));
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+        Long id = servicio.iniciar(ARCHIVO).id();
+        reloj.avanzar(Duration.ofMinutes(11));
+        servicio.ultima();
+
+        procesarLoPendiente();
+
+        verify(lista, never()).subir(any());
+        ImportacionDeLista importacion = guardadas.get(id);
+        assertThat(importacion.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(importacion.getError()).isEqualTo(VENCIDA);
+        assertThat(importacion.getArticulosEnLista()).isNull();
+    }
+
+    @Test
+    void siLaImportacionVencioMientrasSeCargabaLaListaNoVuelveAQuedarTerminada() {
+        ImportacionDeListaServiceImpl servicio = servicioQueDejaElProcesamientoPendiente();
+        when(lista.subir(any())).thenAnswer(invocation -> {
+            reloj.avanzar(Duration.ofMinutes(11));
+            servicio.ultima();
+            return new SubidaDeListaResponse(1520, 37, 4, 2, List.of());
+        });
+        Long id = servicio.iniciar(ARCHIVO).id();
+
+        procesarLoPendiente();
+
+        ImportacionDeLista importacion = guardadas.get(id);
+        assertThat(importacion.getEstado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+        assertThat(importacion.getError()).isEqualTo(VENCIDA);
+        assertThat(importacion.getArticulosEnLista()).isNull();
+        assertThat(importacion.getPreciosActualizados()).isNull();
     }
 
     @Test

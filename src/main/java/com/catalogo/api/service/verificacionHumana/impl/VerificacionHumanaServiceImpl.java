@@ -10,6 +10,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -22,14 +24,18 @@ public class VerificacionHumanaServiceImpl implements VerificacionHumanaService 
     private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(5);
 
     private final String secreto;
+    private final List<String> hostnames;
     private final HttpClient cliente = HttpClient.newBuilder().connectTimeout(TIEMPO_MAXIMO).build();
 
-    public VerificacionHumanaServiceImpl(@Value("${app.turnstile.secret}") String secreto) {
+    public VerificacionHumanaServiceImpl(
+            @Value("${app.turnstile.secret}") String secreto,
+            @Value("${app.turnstile.hostnames}") String hostnames) {
         this.secreto = secreto;
+        this.hostnames = Arrays.stream(hostnames.split(",")).map(String::strip).filter(host -> !host.isEmpty()).toList();
     }
 
     @Override
-    public void verificar(String token, String ip) {
+    public void verificar(String token, String ip, String accion) {
         String formulario = campo("secret", secreto) + "&" + campo("response", token) + "&" + campo("remoteip", ip);
         HttpRequest pedido = HttpRequest.newBuilder(SITEVERIFY)
                 .timeout(TIEMPO_MAXIMO)
@@ -46,7 +52,7 @@ public class VerificacionHumanaServiceImpl implements VerificacionHumanaService 
             log.warn("No se pudo consultar a Turnstile: {}", e.toString());
             throw new VerificacionHumanaException(e);
         }
-        if (!TurnstileUtil.aprobado(cuerpo)) {
+        if (!TurnstileUtil.aprobado(cuerpo, hostnames, accion)) {
             throw new VerificacionHumanaException();
         }
     }
