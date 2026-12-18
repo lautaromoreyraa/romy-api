@@ -206,7 +206,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
 
     private static String nombre(ArticuloDeProveedor articulo) {
         String descripcion = articulo.getDescripcion() == null || articulo.getDescripcion().isBlank()
-                ? "Artículo " + articulo.getCodigo()
+                ? "Artículo sin nombre"
                 : NombreDeProductoUtil.armonizar(articulo.getDescripcion());
         return descripcion.length() > LARGO_NOMBRE ? descripcion.substring(0, LARGO_NOMBRE).strip() : descripcion;
     }

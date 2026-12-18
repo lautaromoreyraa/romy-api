@@ -83,6 +83,10 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     }
 
     private void procesar(Long id, byte[] archivo) {
+        vencerLasColgadas();
+        if (repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).isEmpty()) {
+            return;
+        }
         SubidaDeListaResponse resultado;
         try {
             resultado = lista.subir(new ByteArrayInputStream(archivo));
@@ -102,7 +106,7 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         }
     }
 
-    private void vencerLasColgadas() {
+    private synchronized void vencerLasColgadas() {
         Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
         repositorio.findAll().stream()
                 .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
@@ -110,8 +114,9 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
                 .forEach(importacion -> fallar(importacion.getId(), VENCIDA));
     }
 
-    private void terminar(Long id, SubidaDeListaResponse resultado) {
-        repositorio.findById(id).ifPresent(importacion -> {
+    private synchronized void terminar(Long id, SubidaDeListaResponse resultado) {
+        vencerLasColgadas();
+        repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
             importacion.setEstado(EstadoDeImportacion.TERMINADA);
             importacion.setTerminadaEn(reloj.instant());
             importacion.setArticulosEnLista(resultado.articulosEnLista());
@@ -125,9 +130,9 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         });
     }
 
-    private void fallar(Long id, String mensaje) {
+    private synchronized void fallar(Long id, String mensaje) {
         try {
-            repositorio.findById(id).ifPresent(importacion -> {
+            repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
                 importacion.setEstado(EstadoDeImportacion.FALLIDA);
                 importacion.setTerminadaEn(reloj.instant());
                 importacion.setError(mensaje.length() > LARGO_ERROR ? mensaje.substring(0, LARGO_ERROR) : mensaje);

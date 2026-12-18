@@ -8,7 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,12 +17,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
-@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final String adminUsername;
+
+    public JwtAuthenticationFilter(JwtService jwtService, @Value("${app.admin.username}") String adminUsername) {
+        this.jwtService = jwtService;
+        this.adminUsername = adminUsername;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -34,6 +39,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(BEARER_PREFIX.length());
             try {
                 String username = jwtService.validateAndGetSubject(token);
+                if (!adminUsername.equals(username)) {
+                    throw new IllegalArgumentException("Usuario del token inválido");
+                }
                 var authentication = new UsernamePasswordAuthenticationToken(username, null, List.of());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);

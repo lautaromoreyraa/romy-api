@@ -106,6 +106,32 @@ class AdminAuthControllerTest {
     }
 
     @Test
+    void conTurnstileTokenDeMasDe2048CaracteresResponde400SinLlegarAlServicio() throws Exception {
+        mockMvc.perform(post("/api/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"correct-password","turnstileToken":"%s"}"""
+                                .formatted("a".repeat(2049))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.turnstileToken").exists());
+
+        verify(adminAuthService, never()).login(any(), any());
+    }
+
+    @Test
+    void conTurnstileTokenDeExactamente2048CaracteresLlegaAlServicio() throws Exception {
+        when(adminAuthService.login(any(), any()))
+                .thenReturn(new LoginResponse("signed-token", Instant.parse("2026-01-01T00:00:00Z")));
+
+        mockMvc.perform(post("/api/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"correct-password","turnstileToken":"%s"}"""
+                                .formatted("a".repeat(2048))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void conLaIpBloqueadaResponde429ConElMensajeDelSpec() throws Exception {
         when(adminAuthService.login(any(), any())).thenThrow(new DemasiadosIntentosException());
 

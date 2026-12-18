@@ -32,7 +32,7 @@ public final class ListaDelProveedorUtil {
     private static final int FILAS_MAXIMAS = 100_000;
     private static final int FILAS_INVALIDAS_INFORMADAS = 200;
     private static final double INFLADO_MINIMO = 0.05;
-    private static final long ENTRADA_MAXIMA = 100L * 1024 * 1024;
+    private static final long ENTRADA_MAXIMA = 20L * 1024 * 1024;
 
     static {
         ZipSecureFile.setMinInflateRatio(INFLADO_MINIMO);
@@ -55,7 +55,7 @@ public final class ListaDelProveedorUtil {
         } catch (ListaDelProveedorInvalidaException e) {
             throw e;
         } catch (Exception e) {
-            throw new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
+            throw errorDeLectura(e);
         }
     }
 
@@ -63,8 +63,18 @@ public final class ListaDelProveedorUtil {
         try {
             return WorkbookFactory.create(archivo);
         } catch (Exception e) {
-            throw new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
+            throw errorDeLectura(e);
         }
+    }
+
+    private static ListaDelProveedorInvalidaException errorDeLectura(Exception error) {
+        for (Throwable causa = error; causa != null; causa = causa.getCause()) {
+            if (causa.getMessage() != null && causa.getMessage().contains("MAX_ENTRY_SIZE")) {
+                return new ListaDelProveedorInvalidaException(
+                        "La lista es demasiado grande: cada hoja del Excel puede ocupar hasta 20 MB.");
+            }
+        }
+        return new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
     }
 
     private static LecturaDeLista leerHoja(Sheet hoja) {

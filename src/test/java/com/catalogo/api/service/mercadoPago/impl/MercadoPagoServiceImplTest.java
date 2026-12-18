@@ -24,6 +24,10 @@ import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,7 +93,7 @@ class MercadoPagoServiceImplTest {
         assertThat(recibido.metodo()).isEqualTo("POST");
         assertThat(recibido.ruta()).isEqualTo("/checkout/preferences");
         assertThat(recibido.autorizacion()).isEqualTo("Bearer token-de-prueba");
-        assertThat(recibido.idempotencia()).isEqualTo("id-publico-7");
+        assertThat(recibido.idempotencia()).isNotBlank();
         JsonNode cuerpo = json.readTree(recibido.cuerpo());
         JsonNode items = cuerpo.get("items");
         assertThat(items).hasSize(2);
@@ -189,6 +193,119 @@ class MercadoPagoServiceImplTest {
         assertThat(servicio.consultarPago("../users/me")).isEmpty();
         assertThat(servicio.consultarPago(null)).isEmpty();
         assertThat(recibidos).isEmpty();
+    }
+
+    @Test
+    void laClaveDeIdempotenciaCambiaSiCambiaElImporteDelPedido() {
+        servicio.crearPreferencia(pedidoCon(2, BigDecimal.ZERO, 3L));
+        servicio.crearPreferencia(pedidoCon(1, BigDecimal.ZERO, 3L));
+
+        assertThat(recibidos.get(0).idempotencia()).isNotEqualTo(recibidos.get(1).idempotencia());
+    }
+
+    @Test
+    void laClaveDeIdempotenciaCambiaSiCambiaElCostoDeEnvio() {
+        servicio.crearPreferencia(pedidoCon(2, new BigDecimal("1500.00"), 3L));
+        servicio.crearPreferencia(pedidoCon(2, new BigDecimal("2000.00"), 3L));
+
+        assertThat(recibidos.get(0).idempotencia()).isNotEqualTo(recibidos.get(1).idempotencia());
+    }
+
+    @Test
+    void laClaveDeIdempotenciaCambiaSiCambiaLaVersionDelPedido() {
+        servicio.crearPreferencia(pedidoCon(2, BigDecimal.ZERO, 3L));
+        servicio.crearPreferencia(pedidoCon(2, BigDecimal.ZERO, 4L));
+
+        assertThat(recibidos.get(0).idempotencia()).isNotEqualTo(recibidos.get(1).idempotencia());
+    }
+
+    @Test
+    void elMismoPedidoConElMismoImporteYLaMismaVersionRepiteLaClaveDeIdempotencia() {
+        servicio.crearPreferencia(pedidoCon(2, BigDecimal.ZERO, 3L));
+        servicio.crearPreferencia(pedidoCon(2, BigDecimal.ZERO, 3L));
+
+        assertThat(recibidos.get(0).idempotencia()).isNotBlank().isEqualTo(recibidos.get(1).idempotencia());
+    }
+
+    @Test
+    void elCostoDeEnvioViajaRedondeadoADosDecimales() {
+        servicio.crearPreferencia(pedido(new BigDecimal("1500.126")));
+
+        JsonNode envio = json.readTree(recibidos.getFirst().cuerpo()).get("items").get(1);
+        assertThat(envio.get("title").asString()).isEqualTo("Envío");
+        assertThat(envio.get("unit_price").decimalValue()).isEqualByComparingTo("1500.13");
+    }
+
+    @Test
+    void vencerUnaPreferenciaLaActualizaEnMercadoPagoParaQueVenzaYa() {
+        estado = 200;
+        respuesta = "{\"id\":\"pref-1\"}";
+
+        servicio.vencerPreferencia("pref-1");
+
+        Recibido recibido = recibidos.getFirst();
+        assertThat(recibido.metodo()).isEqualTo("PUT");
+        assertThat(recibido.ruta()).isEqualTo("/checkout/preferences/pref-1");
+        assertThat(recibido.autorizacion()).isEqualTo("Bearer token-de-prueba");
+        JsonNode cuerpo = json.readTree(recibido.cuerpo());
+        assertThat(cuerpo.get("expires").asBoolean()).isTrue();
+        assertThat(Instant.from(java.time.OffsetDateTime.parse(cuerpo.get("expiration_date_to").asString())))
+                .isBeforeOrEqualTo(Instant.now());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 404, 500, 503})
+    void vencerPreferenciaLanzaUnErrorSiMercadoPagoRespondeCon4xxO5xx(int codigo) {
+        estado = codigo;
+        respuesta = "{}";
+
+        assertThatThrownBy(() -> servicio.vencerPreferencia("pref-1")).isInstanceOf(MercadoPagoException.class);
+        assertThat(recibidos).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @MethodSource("idsInvalidos")
+    void vencerPreferenciaRechazaUnIdInvalidoSinConsultarAMercadoPago(String id) {
+        assertThatThrownBy(() -> servicio.vencerPreferencia(id)).isInstanceOf(MercadoPagoException.class);
+        assertThat(recibidos).isEmpty();
+    }
+
+    private static List<String> idsInvalidos() {
+        return List.of(" ", "pref_1", "../otra", "pref?x", "á", "pref-1\n", "a".repeat(101));
+    }
+
+    @Test
+    void vencerPreferenciaAceptaIdsDeUnoYCienCaracteres() {
+        String largo = "Az9-".repeat(25);
+        servicio.vencerPreferencia("1");
+        servicio.vencerPreferencia(largo);
+
+        assertThat(recibidos).extracting(Recibido::ruta)
+                .containsExactly("/checkout/preferences/1", "/checkout/preferences/" + largo);
+    }
+
+    private static Pedido pedidoCon(int cantidad, BigDecimal costoDeEnvio, Long version) {
+        Pedido pedido = Pedido.builder()
+                .numero(7L)
+                .idPublico("id-publico-7")
+                .nombreDelCliente("Valentina")
+                .telefono("5493624123456")
+                .formaDeEntrega(costoDeEnvio.signum() > 0 ? FormaDeEntrega.ENVIO : FormaDeEntrega.RETIRO)
+                .estado(EstadoDePedido.CONFIRMADO)
+                .costoDeEnvio(costoDeEnvio)
+                .total(new BigDecimal("5500").multiply(BigDecimal.valueOf(cantidad)).add(costoDeEnvio))
+                .version(version)
+                .confirmadoEn(Instant.parse("2026-12-02T15:00:00Z"))
+                .venceEn(Instant.parse("2026-12-03T15:00:00Z"))
+                .build();
+        pedido.agregarLinea(LineaDePedido.builder()
+                .productoId(1L)
+                .nombre("Cuaderno (Tapa dura)")
+                .precioUnitario(new BigDecimal("5500"))
+                .cantidad(cantidad)
+                .build());
+        return pedido;
     }
 
     private static Pedido pedido(BigDecimal costoDeEnvio) {

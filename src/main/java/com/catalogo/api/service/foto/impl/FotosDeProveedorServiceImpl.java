@@ -83,20 +83,19 @@ public class FotosDeProveedorServiceImpl implements FotosDeProveedorService {
     }
 
     private void procesar(String codigo) {
-        if (sinFoto(codigo).isEmpty()) {
+        Optional<Product> pendiente = sinFoto(codigo);
+        if (pendiente.isEmpty()) {
             return;
         }
+        Long id = pendiente.get().getId();
         String foto;
         try {
-            foto = subida.subirDesdeUrl(FOTOS_DEL_PROVEEDOR + codigo + ".jpg", "proveedor-" + codigo);
+            foto = subida.subirDesdeUrl(FOTOS_DEL_PROVEEDOR + codigo + ".jpg", "producto-" + id);
         } catch (RuntimeException e) {
             log.warn("No se pudo traer la foto del proveedor para el código {}: {}", codigo, e.getMessage());
             return;
         }
-        sinFoto(codigo).ifPresent(producto -> {
-            producto.setImageUrl(foto);
-            productRepository.save(producto);
-        });
+        productRepository.guardarImagenSiFalta(id, foto);
     }
 
     private Optional<Product> sinFoto(String codigo) {

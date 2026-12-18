@@ -139,7 +139,7 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
 | PUT | `/api/admin/products/{id}/sin-stock` | `{sinStock}`: cambia sólo ese dato |
 | POST | `/api/admin/precios/sincronizar` | trae los precios de la planilla y devuelve qué cambió |
-| GET | `/api/admin/pedidos` | los 200 más recientes, con los nuevos primero; filtro opcional `?estado=` |
+| GET | `/api/admin/pedidos` | hasta 200 pedidos, con los nuevos y los pagados primero y por número descendente dentro de cada grupo; filtro opcional `?estado=` |
 | GET | `/api/admin/pedidos/{numero}` | detalle con los datos del cliente y la historia de estados |
 | POST | `/api/admin/pedidos/{numero}/confirmar` | `{lineas: [{lineaId, cantidad}], costoDeEnvio}`: crea el link de pago; 409 si no está nuevo, si falta Mercado Pago o si el pedido cambió mientras se confirmaba, 502 si Mercado Pago falla |
 | POST | `/api/admin/pedidos/{numero}/rechazar` · `/entregar` | cambia el estado; 409 si la transición no corresponde |
@@ -169,6 +169,7 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `JWT_EXPIRATION_HOURS` | vencimiento del token; default 8 |
 | `JWT_DIAS_AL_RECORDAR` | vencimiento del token con «Recordar este dispositivo»; default 30 |
 | `TURNSTILE_SECRET_KEY` | clave secreta del widget de Turnstile. **Obligatoria**; en `dev` va la de prueba de Cloudflare, que siempre aprueba |
+| `TURNSTILE_HOSTNAMES` | nombres de host permitidos para Turnstile, separados por coma; default `localhost` |
 | `LOGIN_INTENTOS_MAXIMOS`, `LOGIN_BLOQUEO` | fallos de clave por IP antes del bloqueo y cuánto dura |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | credenciales del panel. **Obligatorias** |
 | `ACCESS_JWT_MODE` | `off` (default), `report` o `enforce` |

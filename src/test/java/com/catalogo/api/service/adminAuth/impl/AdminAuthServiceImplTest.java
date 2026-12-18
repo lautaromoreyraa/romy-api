@@ -20,18 +20,31 @@ import com.catalogo.api.exception.VerificacionHumanaException;
 import com.catalogo.api.service.adminAuth.LimiteDeIntentosService;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.jwt.IssuedToken;
+import com.catalogo.api.fixture.RelojDePrueba;
 import com.catalogo.api.service.jwt.JwtService;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AdminAuthServiceImplTest {
 
     private static final String ADMIN_USERNAME = "admin";
@@ -57,6 +70,7 @@ class AdminAuthServiceImplTest {
     void setUp() {
         adminAuthService = new AdminAuthServiceImpl(
                 passwordEncoder, jwtService, limiteDeIntentos, verificacionHumana, ADMIN_USERNAME, ADMIN_PASSWORD_HASH);
+        when(limiteDeIntentos.reservarIntento(anyString())).thenReturn(true);
     }
 
     private static LoginRequest pedido(String username, String password, Boolean recordar) {
@@ -107,18 +121,17 @@ class AdminAuthServiceImplTest {
 
     @Test
     void conLaIpBloqueadaRechazaAunqueLaClaveSeaCorrectaSinMirarTurnstileNiLaClave() {
-        doThrow(DemasiadosIntentosException.class).when(limiteDeIntentos).exigirNoBloqueada(IP);
+        when(limiteDeIntentos.reservarIntento(IP)).thenReturn(false);
 
         assertThatThrownBy(() -> adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP))
                 .isInstanceOf(DemasiadosIntentosException.class);
 
         verifyNoInteractions(verificacionHumana, passwordEncoder, jwtService);
-        verify(limiteDeIntentos, never()).registrarFallo(anyString());
-        verify(limiteDeIntentos, never()).registrarExito(anyString());
+        verify(limiteDeIntentos, never()).liberarIntento(anyString());
     }
 
     @Test
-    void compruebaPrimeroElBloqueoDespuesTurnstileYRecienAlFinalLaClave() {
+    void reservaElIntentoAntesDeTurnstileYDeVerificarLaClave() {
         conClaveCorrecta();
         when(jwtService.issueToken(ADMIN_USERNAME, false))
                 .thenReturn(new IssuedToken("signed-token", Instant.now().plusSeconds(3600)));
@@ -126,14 +139,25 @@ class AdminAuthServiceImplTest {
         adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP);
 
         InOrder orden = inOrder(limiteDeIntentos, verificacionHumana, passwordEncoder);
-        orden.verify(limiteDeIntentos).exigirNoBloqueada(IP);
-        orden.verify(verificacionHumana).verificar(TURNSTILE_TOKEN, IP);
+        orden.verify(limiteDeIntentos).reservarIntento(IP);
+        orden.verify(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
         orden.verify(passwordEncoder).matches("correct-password", ADMIN_PASSWORD_HASH);
     }
 
     @Test
+    void laVerificacionHumanaDelLoginPideLaAccionLogin() {
+        conClaveCorrecta();
+        when(jwtService.issueToken(ADMIN_USERNAME, false))
+                .thenReturn(new IssuedToken("signed-token", Instant.now().plusSeconds(3600)));
+
+        adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP);
+
+        verify(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
+    }
+
+    @Test
     void siTurnstileFallaRechazaSinMirarLaClave() {
-        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE_TOKEN, IP);
+        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
 
         assertThatThrownBy(() -> adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP))
                 .isInstanceOf(VerificacionHumanaException.class);
@@ -142,48 +166,108 @@ class AdminAuthServiceImplTest {
     }
 
     @Test
-    void unFalloDeTurnstileNoSumaUnFalloALaIp() {
-        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE_TOKEN, IP);
+    void siTurnstileFallaCancelaLaReservaSinLiberarLosIntentosAnteriores() {
+        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
 
-        assertThatThrownBy(() -> adminAuthService.login(pedido(ADMIN_USERNAME, "wrong-password", false), IP))
+        assertThatThrownBy(() -> adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP))
                 .isInstanceOf(VerificacionHumanaException.class);
 
-        verify(limiteDeIntentos, never()).registrarFallo(anyString());
-        verify(limiteDeIntentos, never()).registrarExito(anyString());
+        InOrder orden = inOrder(limiteDeIntentos, verificacionHumana);
+        orden.verify(limiteDeIntentos).reservarIntento(IP);
+        orden.verify(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
+        orden.verify(limiteDeIntentos).cancelarReserva(IP);
+        verify(limiteDeIntentos, never()).liberarIntento(any());
     }
 
     @Test
-    void unaClaveIncorrectaSumaUnFalloALaIpDelCliente() {
+    void losFallosConsecutivosDeTurnstileNoBloqueanLaIp() {
+        int maximo = 3;
+        LimiteDeIntentosServiceImpl limiteReal = new LimiteDeIntentosServiceImpl(
+                new RelojDePrueba(Instant.parse("2026-12-01T12:00:00Z")), maximo, Duration.ofMinutes(15));
+        AdminAuthServiceImpl conLimiteReal = new AdminAuthServiceImpl(
+                passwordEncoder, jwtService, limiteReal, verificacionHumana, ADMIN_USERNAME, ADMIN_PASSWORD_HASH);
+        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE_TOKEN, IP, "login");
+
+        for (int i = 0; i < maximo * 2; i++) {
+            assertThatThrownBy(() -> conLimiteReal.login(pedido(ADMIN_USERNAME, "correct-password", false), IP))
+                    .isInstanceOf(VerificacionHumanaException.class);
+        }
+
+        assertThat(limiteReal.reservarIntento(IP)).isTrue();
+    }
+
+    @Test
+    void unaClaveIncorrectaDejaReservadoElIntentoDeLaIpDelCliente() {
         when(passwordEncoder.matches("wrong-password", ADMIN_PASSWORD_HASH)).thenReturn(false);
 
         assertThatThrownBy(() -> adminAuthService.login(pedido(ADMIN_USERNAME, "wrong-password", false), IP))
                 .isInstanceOf(BadCredentialsException.class);
 
-        verify(limiteDeIntentos).registrarFallo(IP);
-        verify(limiteDeIntentos, never()).registrarExito(anyString());
+        verify(limiteDeIntentos).reservarIntento(IP);
+        verify(limiteDeIntentos, never()).liberarIntento(anyString());
     }
 
     @Test
-    void unUsuarioIncorrectoSumaUnFalloALaIpDelCliente() {
+    void unUsuarioIncorrectoDejaReservadoElIntentoDeLaIpDelCliente() {
         when(passwordEncoder.matches(any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> adminAuthService.login(pedido("not-admin", "correct-password", false), IP))
                 .isInstanceOf(BadCredentialsException.class);
 
-        verify(limiteDeIntentos).registrarFallo(IP);
-        verify(limiteDeIntentos, never()).registrarExito(anyString());
+        verify(limiteDeIntentos).reservarIntento(IP);
+        verify(limiteDeIntentos, never()).liberarIntento(anyString());
     }
 
     @Test
-    void unLoginCorrectoRegistraElExitoDeLaIpYNoSumaFallo() {
+    void unLoginCorrectoLiberaElIntentoReservadoDeLaIp() {
         conClaveCorrecta();
         when(jwtService.issueToken(ADMIN_USERNAME, false))
                 .thenReturn(new IssuedToken("signed-token", Instant.now().plusSeconds(3600)));
 
         adminAuthService.login(pedido(ADMIN_USERNAME, "correct-password", false), IP);
 
-        verify(limiteDeIntentos).registrarExito(IP);
-        verify(limiteDeIntentos, never()).registrarFallo(anyString());
+        verify(limiteDeIntentos).reservarIntento(IP);
+        verify(limiteDeIntentos).liberarIntento(IP);
+    }
+
+    @Test
+    void conIntentosEnParaleloComoMuchoElMaximoLlegaAVerificarLaClave() throws Exception {
+        int intentosMaximos = 5;
+        int hilos = 20;
+        LimiteDeIntentosServiceImpl limiteReal = new LimiteDeIntentosServiceImpl(
+                new RelojDePrueba(Instant.parse("2026-12-01T12:00:00Z")), intentosMaximos, Duration.ofMinutes(15));
+        AtomicInteger verificaciones = new AtomicInteger();
+        when(passwordEncoder.matches(any(), any())).thenAnswer(invocacion -> {
+            verificaciones.incrementAndGet();
+            Thread.sleep(300);
+            return false;
+        });
+        AdminAuthServiceImpl conLimiteReal = new AdminAuthServiceImpl(
+                passwordEncoder, jwtService, limiteReal, verificacionHumana, ADMIN_USERNAME, ADMIN_PASSWORD_HASH);
+        ExecutorService ejecutor = Executors.newFixedThreadPool(hilos);
+        CountDownLatch largada = new CountDownLatch(1);
+        try {
+            List<Future<?>> intentos = new ArrayList<>();
+            for (int i = 0; i < hilos; i++) {
+                intentos.add(ejecutor.submit(() -> {
+                    largada.await();
+                    try {
+                        conLimiteReal.login(pedido(ADMIN_USERNAME, "wrong-password", false), IP);
+                    } catch (BadCredentialsException | DemasiadosIntentosException esperado) {
+                        return null;
+                    }
+                    return null;
+                }));
+            }
+            largada.countDown();
+            for (Future<?> intento : intentos) {
+                intento.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            ejecutor.shutdownNow();
+        }
+
+        assertThat(verificaciones.get()).isLessThanOrEqualTo(intentosMaximos);
     }
 
     @Test

@@ -32,7 +32,8 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     @Query("""
             SELECT p FROM Pedido p
             WHERE (:estado IS NULL OR p.estado = :estado)
-            ORDER BY CASE WHEN p.estado = com.catalogo.api.enumeration.EstadoDePedido.NUEVO THEN 0 ELSE 1 END,
+            ORDER BY CASE WHEN p.estado IN (com.catalogo.api.enumeration.EstadoDePedido.NUEVO,
+                                          com.catalogo.api.enumeration.EstadoDePedido.PAGADO) THEN 0 ELSE 1 END,
                      p.numero DESC
             """)
     List<Pedido> listar(@Param("estado") EstadoDePedido estado, Pageable pagina);

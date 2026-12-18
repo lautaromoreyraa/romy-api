@@ -305,7 +305,7 @@ class PedidoIntegrationTest {
     @Test
     void siFallaLaVerificacionHumanaDa403YNoGuardaNada() throws Exception {
         org.mockito.Mockito.doThrow(new com.catalogo.api.exception.VerificacionHumanaException())
-                .when(verificacionHumana).verificar(any(), any());
+                .when(verificacionHumana).verificar(any(), any(), any());
         Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
 
         mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(pedido(
@@ -524,7 +524,7 @@ class PedidoIntegrationTest {
                         .content(pedidoConToken("\"" + tokenLargo + "\"")))
                 .andExpect(status().isCreated());
 
-        verify(verificacionHumana).verificar(eq(tokenLargo), any());
+        verify(verificacionHumana).verificar(eq(tokenLargo), any(), eq("pedido"));
     }
 
     @Test
@@ -533,7 +533,7 @@ class PedidoIntegrationTest {
         doAnswer(invocacion -> {
             enTransaccion.set(TransactionSynchronizationManager.isActualTransactionActive());
             return null;
-        }).when(verificacionHumana).verificar(any(), any());
+        }).when(verificacionHumana).verificar(any(), any(), any());
 
         crearPedido("RETIRO", null, 1);
 
@@ -698,6 +698,143 @@ class PedidoIntegrationTest {
         assertThat(nuevos).allSatisfy(pedido -> assertThat(pedido.get("estado").asText()).isEqualTo("NUEVO"));
         assertThat(nuevos).extracting(pedido -> pedido.get("numero").asLong()).contains(nuevo).doesNotContain(rechazado);
         assertThat(todos).extracting(pedido -> pedido.get("numero").asLong()).contains(nuevo, rechazado);
+    }
+
+    @Test
+    void elListadoSinFiltroNoDejaAfueraUnPagadoRecienteDetrasDeMuchosNuevosYEntregadosViejos() throws Exception {
+        List<Long> creados = new ArrayList<>();
+        try {
+            creados.addAll(guardarPedidos(EstadoDePedido.NUEVO, 205));
+            creados.addAll(guardarPedidos(EstadoDePedido.ENTREGADO, 5));
+            Long pagado = guardarPedidos(EstadoDePedido.PAGADO, 1).getFirst();
+            creados.add(pagado);
+
+            List<JsonNode> listado = listarEnElPanel("");
+
+            assertThat(listado).hasSize(200);
+            assertThat(listado.getFirst().get("numero").asLong()).isEqualTo(pagado);
+            assertThat(listado.getFirst().get("estado").asText()).isEqualTo("PAGADO");
+        } finally {
+            pedidoRepository.deleteAllById(creados);
+        }
+    }
+
+    @Test
+    void elListadoSinFiltroPoneLosNuevosYLosPagadosAntesQueElRestoAunqueElRestoSeaMasReciente() throws Exception {
+        List<Long> creados = new ArrayList<>();
+        try {
+            Long pagado = guardarPedidos(EstadoDePedido.PAGADO, 1).getFirst();
+            creados.add(pagado);
+            List<Long> entregados = guardarPedidos(EstadoDePedido.ENTREGADO, 3);
+            creados.addAll(entregados);
+            Long nuevo = guardarPedidos(EstadoDePedido.NUEVO, 1).getFirst();
+            creados.add(nuevo);
+
+            List<JsonNode> listado = listarEnElPanel("");
+
+            List<Long> numeros = listado.stream().map(pedido -> pedido.get("numero").asLong()).toList();
+            assertThat(numeros.indexOf(nuevo)).isZero();
+            assertThat(numeros).contains(pagado);
+            for (Long entregado : entregados) {
+                if (numeros.contains(entregado)) {
+                    assertThat(numeros.indexOf(pagado)).isLessThan(numeros.indexOf(entregado));
+                }
+            }
+            List<String> estados = listado.stream().map(pedido -> pedido.get("estado").asText()).toList();
+            int primeroQueNoEspera = estados.size();
+            for (int i = 0; i < estados.size(); i++) {
+                if (!estados.get(i).equals("NUEVO") && !estados.get(i).equals("PAGADO")) {
+                    primeroQueNoEspera = i;
+                    break;
+                }
+            }
+            assertThat(estados.subList(primeroQueNoEspera, estados.size())).doesNotContain("NUEVO", "PAGADO");
+        } finally {
+            pedidoRepository.deleteAllById(creados);
+        }
+    }
+
+    @Test
+    void unPedidoConUnaLineaNulaDa400YNoGuardaNada() throws Exception {
+        Integer antes = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class);
+        String cuerpo = pedido("3624632790", "RETIRO", null, cuaderno.getId(), "[]", 1)
+                .replace("\"lineas\":[{", "\"lineas\":[null,{");
+
+        mockMvc.perform(post("/api/pedidos").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM pedido", Integer.class)).isEqualTo(antes);
+    }
+
+    @Test
+    void confirmarConUnaLineaNulaDa400YElPedidoSigueNuevo() throws Exception {
+        long numero = crearPedido("RETIRO", null, 2).get("numero").asLong();
+        long lineaId = lineaDe(numero);
+
+        mockMvc.perform(post("/api/admin/pedidos/" + numero + "/confirmar")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineas\":[null,{\"lineaId\":" + lineaId + ",\"cantidad\":1}],\"costoDeEnvio\":null}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT estado FROM pedido WHERE numero = ?", String.class, numero))
+                .isEqualTo("NUEVO");
+        verify(mercadoPago, times(0)).crearPreferencia(any());
+    }
+
+    @Test
+    void confirmarConLaMismaLineaRepetidaDa400SinPisarLaCantidadNiCrearLaPreferencia() throws Exception {
+        long numero = crearPedido("RETIRO", null, 2).get("numero").asLong();
+        long lineaId = lineaDe(numero);
+
+        mockMvc.perform(post("/api/admin/pedidos/" + numero + "/confirmar")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineas\":[{\"lineaId\":" + lineaId + ",\"cantidad\":2},{\"lineaId\":" + lineaId
+                                + ",\"cantidad\":1}],\"costoDeEnvio\":null}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(jdbcTemplate.queryForObject("SELECT estado FROM pedido WHERE numero = ?", String.class, numero))
+                .isEqualTo("NUEVO");
+        assertThat(jdbcTemplate.queryForObject("SELECT cantidad FROM linea_de_pedido WHERE id = ?", Integer.class, lineaId))
+                .isEqualTo(2);
+        verify(mercadoPago, times(0)).crearPreferencia(any());
+    }
+
+    @Test
+    void rechazarUnPedidoConfirmadoVenceLaPreferenciaFueraDeTodaTransaccion() throws Exception {
+        AtomicReference<Boolean> enTransaccion = new AtomicReference<>();
+        doAnswer(invocacion -> {
+            enTransaccion.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(mercadoPago).vencerPreferencia(any());
+        long numero = crearPedido("RETIRO", null, 1).get("numero").asLong();
+        confirmar(numero, lineaDe(numero)).andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/admin/pedidos/" + numero + "/rechazar").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("RECHAZADO"));
+
+        verify(mercadoPago).vencerPreferencia("pref-1");
+        assertThat(enTransaccion.get()).as("¿había una transacción abierta al vencer la preferencia?").isFalse();
+    }
+
+    @Test
+    void siMercadoPagoFallaAlVencerLaPreferenciaElRechazoQuedaGuardadoConSuEnlace() throws Exception {
+        org.mockito.Mockito.doThrow(new com.catalogo.api.exception.MercadoPagoException())
+                .when(mercadoPago).vencerPreferencia(any());
+        long numero = crearPedido("RETIRO", null, 1).get("numero").asLong();
+        confirmar(numero, lineaDe(numero)).andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/admin/pedidos/" + numero + "/rechazar").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("RECHAZADO"));
+
+        java.util.Map<String, Object> fila = jdbcTemplate.queryForMap(
+                "SELECT estado, link_de_pago, preferencia_id FROM pedido WHERE numero = ?", numero);
+        assertThat(fila.get("estado")).isEqualTo("RECHAZADO");
+        assertThat(fila.get("link_de_pago")).isEqualTo("https://mp.test/pagar/pref-1");
+        assertThat(fila.get("preferencia_id")).isEqualTo("pref-1");
     }
 
     private List<Long> guardarPedidos(EstadoDePedido estado, int cuantos) {
