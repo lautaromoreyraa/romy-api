@@ -9,13 +9,15 @@ import org.springframework.stereotype.Component;
 @Component
 public class BusinessConfigMapperImpl implements BusinessConfigMapper {
 
+    private static final String MONEDA = "ARS";
+
     @Override
     public BusinessConfigResponse toResponse(BusinessConfig config) {
         return new BusinessConfigResponse(
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                config.getCurrency(),
+                MONEDA,
                 config.getDireccion(),
                 config.getLocalidad(),
                 config.getProvincia(),
@@ -29,7 +31,7 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                config.getCurrency(),
+                MONEDA,
                 config.getMargenPorcentaje(),
                 config.getDireccion(),
                 config.getLocalidad(),

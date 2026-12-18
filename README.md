@@ -132,7 +132,10 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | Método | Ruta | Descripción |
 |---|---|---|
 | POST | `/api/admin/login` | `{username, password, turnstileToken, recordar}` → `{token, expiresAt}` |
-| PUT | `/api/admin/business-config` | actualiza los datos del negocio |
+| GET | `/api/admin/business-config` | datos del negocio y margen; moneda fija ARS |
+| PUT | `/api/admin/business-config` | actualiza nombre, logo, WhatsApp, dirección, localidad, provincia y horarios |
+| PUT | `/api/admin/business-config/margen` | `{margenPorcentaje}` de 0 a 500; cambia el margen y recalcula los precios si cambió |
+| POST | `/api/admin/imagenes/firma` | `{cloudName, apiKey, timestamp, carpeta, firma, formatosPermitidos}` para subir fotos (sólo jpg, png y webp) a Cloudinary; 503 si no está configurado |
 | GET · POST | `/api/admin/categories` | lista todas (activas e inactivas) · crea |
 | PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
 | GET · POST | `/api/admin/products` | lista todos con todas sus variantes · crea con sus variantes |

@@ -1,5 +1,7 @@
 package com.catalogo.api.service.foto.impl;
 
+import com.catalogo.api.dto.response.FirmaDeSubidaResponse;
+import com.catalogo.api.exception.CloudinaryNoConfiguradoException;
 import com.catalogo.api.service.foto.SubidaACloudinaryService;
 import com.catalogo.api.util.CloudinaryUtil;
 import java.net.URI;
@@ -20,6 +22,7 @@ import org.springframework.stereotype.Service;
 public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
 
     private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(30);
+    private static final String FORMATOS_PERMITIDOS = "jpg,jpeg,png,webp";
 
     private final String nube;
     private final String claveApi;
@@ -44,6 +47,20 @@ public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
     @Override
     public boolean configurada() {
         return !nube.isEmpty() && !claveApi.isEmpty() && !secretoApi.isEmpty();
+    }
+
+    @Override
+    public FirmaDeSubidaResponse firmaDeSubida() {
+        if (!configurada()) {
+            throw new CloudinaryNoConfiguradoException();
+        }
+        long timestamp = reloj.instant().getEpochSecond();
+        Map<String, String> parametros = Map.of(
+                "allowed_formats", FORMATOS_PERMITIDOS,
+                "folder", carpeta,
+                "timestamp", String.valueOf(timestamp));
+        String firma = CloudinaryUtil.firmar(parametros, secretoApi);
+        return new FirmaDeSubidaResponse(nube, claveApi, timestamp, carpeta, FORMATOS_PERMITIDOS, firma);
     }
 
     @Override

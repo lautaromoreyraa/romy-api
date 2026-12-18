@@ -2,6 +2,7 @@ package com.catalogo.api.service.businessConfig.impl;
 
 import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
+import com.catalogo.api.dto.request.MargenRequest;
 import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.exception.ResourceNotFoundException;
@@ -37,14 +38,9 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
     @Transactional
     public AdminBusinessConfigResponse updateConfig(BusinessConfigUpdateRequest request) {
         BusinessConfig config = configGuardada();
-        boolean cambiaElMargen = config.getMargenPorcentaje() == null
-                || config.getMargenPorcentaje().compareTo(request.margenPorcentaje()) != 0;
-
         config.setName(request.name());
         config.setLogoUrl(request.logoUrl());
         config.setWhatsappNumber(request.whatsappNumber());
-        config.setCurrency(request.currency());
-        config.setMargenPorcentaje(request.margenPorcentaje());
         if (request.direccion() != null) {
             config.setDireccion(textoOpcional(request.direccion()));
         }
@@ -58,7 +54,16 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
             config.setHorarios(textoOpcional(request.horarios()));
         }
 
-        if (cambiaElMargen) {
+        return businessConfigMapper.toAdminResponse(config);
+    }
+
+    @Override
+    @Transactional
+    public AdminBusinessConfigResponse actualizarMargen(MargenRequest request) {
+        BusinessConfig config = configGuardada();
+        if (config.getMargenPorcentaje() == null
+                || config.getMargenPorcentaje().compareTo(request.margenPorcentaje()) != 0) {
+            config.setMargenPorcentaje(request.margenPorcentaje());
             listaDelProveedorService.recalcularPrecios();
         }
         return businessConfigMapper.toAdminResponse(config);

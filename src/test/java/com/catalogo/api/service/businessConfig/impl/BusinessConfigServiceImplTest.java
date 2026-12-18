@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
+import com.catalogo.api.dto.request.MargenRequest;
 import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
 import com.catalogo.api.dto.response.BusinessConfigResponse;
 import com.catalogo.api.domain.BusinessConfig;
@@ -57,14 +58,9 @@ class BusinessConfigServiceImplTest {
                 .build();
     }
 
-    private static BusinessConfigUpdateRequest pedidoConMargen(String margen) {
-        return new BusinessConfigUpdateRequest(
-                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal(margen), null, null, null, null);
-    }
-
     private static BusinessConfigUpdateRequest pedidoConDireccion(String direccion) {
         return new BusinessConfigUpdateRequest(
-                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal("40"),
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456",
                 direccion, null, null, null);
     }
 
@@ -108,24 +104,24 @@ class BusinessConfigServiceImplTest {
     }
 
     @Test
-    void updateConfig_overwritesAllFields_onTheManagedEntity() {
-        BusinessConfig existing = configConMargen("0");
+    void actualizarLosDatosDelNegocioConservaMargenYMoneda() {
+        BusinessConfig existing = configConMargen("27.50");
         when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(existing));
 
         AdminBusinessConfigResponse response = businessConfigService.updateConfig(new BusinessConfigUpdateRequest(
                 "Tano Pizzas",
                 "https://res.cloudinary.com/demo/new-logo.png",
                 "5493624000000",
-                "USD",
-                new BigDecimal("40"),
                 "Güemes 456", "Resistencia", "Chaco", "Lunes a viernes de 8 a 12"));
 
         assertThat(response.name()).isEqualTo("Tano Pizzas");
         assertThat(response.whatsappNumber()).isEqualTo("5493624000000");
-        assertThat(response.currency()).isEqualTo("USD");
-        assertThat(response.margenPorcentaje()).isEqualByComparingTo("40");
+        assertThat(response.currency()).isEqualTo("ARS");
+        assertThat(existing.getCurrency()).isEqualTo("ARS");
+        verify(listaDelProveedorService, never()).recalcularPrecios();
+        assertThat(response.margenPorcentaje()).isEqualByComparingTo("27.50");
         assertThat(existing.getName()).isEqualTo("Tano Pizzas");
-        assertThat(existing.getMargenPorcentaje()).isEqualByComparingTo("40");
+        assertThat(existing.getMargenPorcentaje()).isEqualByComparingTo("27.50");
         assertThat(response.direccion()).isEqualTo("Güemes 456");
         assertThat(existing.getDireccion()).isEqualTo("Güemes 456");
         assertThat(response.localidad()).isEqualTo("Resistencia");
@@ -140,7 +136,7 @@ class BusinessConfigServiceImplTest {
     void updateConfig_throwsResourceNotFound_whenNoConfigExistsYet() {
         when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> businessConfigService.updateConfig(pedidoConMargen("0")))
+        assertThatThrownBy(() -> businessConfigService.updateConfig(pedidoConDireccion(null)))
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(listaDelProveedorService, never()).recalcularPrecios();
     }
@@ -155,10 +151,30 @@ class BusinessConfigServiceImplTest {
             return null;
         }).when(listaDelProveedorService).recalcularPrecios();
 
-        businessConfigService.updateConfig(pedidoConMargen("45"));
+        existing.setLocalidad("Resistencia");
+        existing.setProvincia("Chaco");
+        existing.setHorarios("Lunes a viernes");
+        AdminBusinessConfigResponse anterior = businessConfigService.getAdminConfig();
+
+        businessConfigService.actualizarMargen(new MargenRequest(new BigDecimal("45")));
+
+        assertThat(businessConfigService.getAdminConfig()).usingRecursiveComparison()
+                .ignoringFields("margenPorcentaje", "preciosActualizadosEn")
+                .isEqualTo(anterior);
+        assertThat(existing.getMargenPorcentaje()).isEqualByComparingTo("45");
 
         verify(listaDelProveedorService).recalcularPrecios();
         assertThat(margenAlRecalcular.get()).isEqualByComparingTo("45");
+    }
+
+    @Test
+    void elPanelYElCatalogoSiempreInformanPesosArgentinos() {
+        BusinessConfig config = configConMargen("30");
+        config.setCurrency("USD");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(config));
+
+        assertThat(businessConfigService.getConfig().currency()).isEqualTo("ARS");
+        assertThat(businessConfigService.getAdminConfig().currency()).isEqualTo("ARS");
     }
 
     @Test
@@ -213,7 +229,7 @@ class BusinessConfigServiceImplTest {
 
     private static BusinessConfigUpdateRequest pedidoConLugarYHorarios(String localidad, String provincia, String horarios) {
         return new BusinessConfigUpdateRequest(
-                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456", "ARS", new BigDecimal("40"),
+                "Tano", "https://res.cloudinary.com/demo/tano-logo.png", "5493624123456",
                 null, localidad, provincia, horarios);
     }
 
