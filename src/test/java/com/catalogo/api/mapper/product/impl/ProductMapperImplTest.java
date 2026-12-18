@@ -21,7 +21,7 @@ class ProductMapperImplTest {
     private static final Category PIZZAS = Category.builder().id(1L).name("Pizzas").displayOrder(0).active(true).build();
 
     @Test
-    void toResponse_includesOnlyActiveVariants_withoutMutatingTheEntity() {
+    void laRespuestaPublicaMapeaLasVariantesQueEntregaElServicio() {
         Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
         product.setVariants(List.of(
                 ProductVariant.builder().id(100L).product(product).name("Extra queso").price(new BigDecimal("800.00")).active(true).build(),
@@ -30,8 +30,7 @@ class ProductMapperImplTest {
         ProductResponse response = mapper.toResponse(product);
 
         assertThat(response.price()).isEqualByComparingTo("8000.00");
-        assertThat(response.variants()).hasSize(1);
-        assertThat(response.variants().get(0).name()).isEqualTo("Extra queso");
+        assertThat(response.variants()).extracting(v -> v.name()).containsExactly("Extra queso", "Discontinuada");
         assertThat(product.getVariants()).hasSize(2);
     }
 

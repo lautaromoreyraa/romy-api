@@ -38,7 +38,7 @@ public class ProductServiceImpl implements ProductService {
     public List<ProductResponse> getProducts(Long categoryId) {
         sincronizacionDePreciosService.sincronizarSiVencio();
         return productRepository.findActiveWithVariants(categoryId).stream()
-                .map(productMapper::toResponse)
+                .map(this::aRespuestaPublica)
                 .toList();
     }
 
@@ -49,7 +49,7 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findActiveByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
-        return productMapper.toResponse(product);
+        return aRespuestaPublica(product);
     }
 
     @Override
@@ -127,6 +127,10 @@ public class ProductServiceImpl implements ProductService {
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
         product.setSinStock(sinStock);
         return productMapper.toAdminResponse(product);
+    }
+
+    private ProductResponse aRespuestaPublica(Product product) {
+        return productMapper.toResponse(product, product.getVariants().stream().filter(ProductVariant::isActive).toList());
     }
 
     private static String normalizarCodigo(String code) {

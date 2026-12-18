@@ -115,7 +115,10 @@ public class PedidoServiceImpl implements PedidoService {
     public PedidoPublicoResponse consultarPublico(String idPublico) {
         Pedido pedido = pedidoRepository.findConLineasPorIdPublico(idPublico)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado"));
-        return pedidoMapper.toPublicoResponse(pedido);
+        boolean puedePagar = pedido.getEstado() == EstadoDePedido.CONFIRMADO
+                && pedido.getConfirmadoEn() != null
+                && reloj.instant().isBefore(pedido.getConfirmadoEn().plus(PLAZO_PARA_PAGAR));
+        return pedidoMapper.toPublicoResponse(pedido, puedePagar ? pedido.getLinkDePago() : null);
     }
 
     @Override
@@ -180,6 +183,11 @@ public class PedidoServiceImpl implements PedidoService {
         try {
             return pedidoMapper.toAdminResponse(pedidoRepository.saveAndFlush(pedido));
         } catch (OptimisticLockingFailureException e) {
+            String preferenciaGuardada = pedidoRepository.findById(numero)
+                    .map(Pedido::getPreferenciaId).orElse(null);
+            if (!preferencia.id().equals(preferenciaGuardada)) {
+                vencerPreferencia(numero, preferencia.id());
+            }
             throw new ConflictException("El pedido #" + numero + " cambió mientras lo confirmabas. Volvé a abrirlo.");
         }
     }
@@ -195,11 +203,7 @@ public class PedidoServiceImpl implements PedidoService {
         pedido.setRechazadoEn(reloj.instant());
         Pedido guardado = pedidoRepository.saveAndFlush(pedido);
         if (preferenciaId != null) {
-            try {
-                mercadoPago.vencerPreferencia(preferenciaId);
-            } catch (MercadoPagoException e) {
-                log.warn("No se pudo vencer la preferencia del pedido #{}", numero, e);
-            }
+            vencerPreferencia(numero, preferenciaId);
         }
         return pedidoMapper.toAdminResponse(guardado);
     }
@@ -223,6 +227,14 @@ public class PedidoServiceImpl implements PedidoService {
         List<Pedido> vencidos = pedidoRepository.findByEstadoAndVenceEnLessThanEqual(EstadoDePedido.CONFIRMADO, reloj.instant());
         vencidos.forEach(pedido -> pedido.setEstado(EstadoDePedido.VENCIDO));
         return vencidos.size();
+    }
+
+    private void vencerPreferencia(Long numero, String preferenciaId) {
+        try {
+            mercadoPago.vencerPreferencia(preferenciaId);
+        } catch (MercadoPagoException e) {
+            log.warn("No se pudo vencer la preferencia del pedido #{}", numero, e);
+        }
     }
 
     private Pedido buscar(Long numero) {

@@ -17,7 +17,6 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
 
 public final class ListaDelProveedorUtil {
 
@@ -31,13 +30,6 @@ public final class ListaDelProveedorUtil {
     private static final int LARGO_DESCRIPCION = 255;
     private static final int FILAS_MAXIMAS = 100_000;
     private static final int FILAS_INVALIDAS_INFORMADAS = 200;
-    private static final double INFLADO_MINIMO = 0.05;
-    private static final long ENTRADA_MAXIMA = 20L * 1024 * 1024;
-
-    static {
-        ZipSecureFile.setMinInflateRatio(INFLADO_MINIMO);
-        ZipSecureFile.setMaxEntrySize(ENTRADA_MAXIMA);
-    }
 
     private record Columnas(int codigo, int descripcion, int ean, int precio) {
     }
@@ -124,7 +116,7 @@ public final class ListaDelProveedorUtil {
                 continue;
             }
             filas.add(new FilaDeLista(codigo, limpiarDescripcion(descripcion),
-                    ean.isEmpty() ? null : recortar(ean, LARGO_EAN), precio.get()));
+                    ean.isEmpty() ? null : recortar(ean, LARGO_EAN), precio.get(), numero + 1));
         }
         if (filas.isEmpty()) {
             throw new ListaDelProveedorInvalidaException("La lista no tiene ningún artículo válido.");

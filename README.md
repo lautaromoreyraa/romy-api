@@ -26,7 +26,7 @@ src/main/java/com/catalogo/api/
 │   └── response/  lo que sale
 ├── exception/     excepciones propias y GlobalExceptionHandler
 ├── mapper/<área>/ interfaz + impl/ a mano: entidad → DTO, sin lógica
-├── repository/    Spring Data, sin lógica
+├── repository/    Spring Data y fragmento de persistencia por lotes
 ├── security/      JWT del panel, filtro de Cloudflare Access, SecurityConfig
 └── service/<área>/ interfaz + impl/ con la lógica de negocio
 
@@ -121,7 +121,7 @@ erDiagram
 | GET | `/api/products` | productos activos con sus variantes activas, sin el código del proveedor; filtro opcional `?categoryId=` |
 | GET | `/api/products/{id}` | detalle; 404 si no existe o está inactivo |
 | POST | `/api/pedidos` | crea un pedido en `NUEVO` → 201 `{numero, idPublico, total}`; 400 sin token de Turnstile, 403 si Turnstile lo rechaza, 429 pasado el límite, 400 con `fieldErrors` si el celular o la dirección no sirven (con envío, la dirección lleva `latitud` y `longitud` dentro del Gran Resistencia) o con el nombre del producto si está sin stock |
-| GET | `/api/pedidos/{idPublico}` | estado, líneas (sin el código del proveedor) y total, más el link de pago si está confirmado; sin datos del cliente |
+| GET | `/api/pedidos/{idPublico}` | estado, líneas (sin el código del proveedor) y total, más el link de pago si está confirmado y dentro de las 24 h; sin datos del cliente |
 | POST | `/api/webhooks/mercadopago` | aviso de Mercado Pago (`?data.id=&type=`, headers `x-signature` y `x-request-id`); 401 con firma inválida |
 | GET | `/actuator/health` | `UP` o `DOWN`, sin detalles |
 
@@ -131,7 +131,7 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/api/admin/login` | `{username, password}` → `{token, expiresAt}` |
+| POST | `/api/admin/login` | `{username, password, turnstileToken, recordar}` → `{token, expiresAt}` |
 | PUT | `/api/admin/business-config` | actualiza los datos del negocio |
 | GET · POST | `/api/admin/categories` | lista todas (activas e inactivas) · crea |
 | PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
@@ -146,7 +146,7 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 
 **Precios desde una planilla.** Cada producto puede tener un `code` único (sin distinguir mayúsculas). Si `PRECIOS_PLANILLA_URL` apunta a una planilla de Google publicada como CSV, con columnas `Código` y `Precio` (las demás se ignoran), `service/precio` la descarga, la interpreta entera y recién entonces pisa el precio base de cada producto cuyo código aparece; las variantes no se tocan. Los precios se leen como los escribe una planilla en es-AR (`$ 1.234,50`) o en en-US (`1,234.50`). El catálogo público vuelve a leerla cuando venció la vigencia y, si Google no responde, sigue con los precios de la base. El panel la fuerza con `POST /api/admin/precios/sincronizar`, que devuelve los precios actualizados y sin cambios, los códigos que no tiene ningún producto y las filas para revisar. La descarga sigue redirecciones y tiene tope de 5 segundos y 2 MB.
 
-**Lista del proveedor.** Romy recibe de su proveedor la lista de precios en Excel (`.xls` o `.xlsx`, hasta 10 MB). `POST /api/admin/lista-del-proveedor` responde 202 con una importación (tabla `importacion_de_lista`) y la procesa en un hilo aparte, de a una por vez; `GET /api/admin/lista-del-proveedor/importaciones/ultima` dice cómo terminó, y al arrancar la API marca como fallida la que haya quedado a medias. La importación lee la lista con Apache POI (`util/ListaDelProveedorUtil`: busca la fila de títulos con «Código» y «Precio c/ IVA», y numera las filas inválidas como las muestra Excel), reemplaza la tabla `articulo_de_proveedor` entera y, en la misma transacción, le pone el precio público a cada producto cuyo `code` está en la lista. El precio público es el precio con IVA más `business_config.margen_porcentaje`, redondeado al peso (`util/PrecioPublicoUtil`); el margen se edita en el panel, no sale en `GET /api/config` y, al cambiarlo, se recalculan los productos de la lista. Procesar una lista o cambiar el margen registra `business_config.precios_actualizados_en`, la fecha que el catálogo muestra al pie. `GET /api/admin/lista-del-proveedor` busca en la lista por palabras de la descripción o por código o código de barras exactos, paginado, y marca lo que ya está cargado; `POST /api/admin/lista-del-proveedor/cargar` crea productos con los códigos elegidos en una categoría.
+**Lista del proveedor.** Romy recibe de su proveedor la lista de precios en Excel (`.xls` o `.xlsx`, hasta 10 MB). `POST /api/admin/lista-del-proveedor` responde 202 con una importación (tabla `importacion_de_lista`) y la procesa en un hilo aparte, de a una importación vigente por vez; `GET /api/admin/lista-del-proveedor/importaciones/ultima` dice cómo terminó. Una carga vencida se interrumpe y deja paso a otra; al arrancar la API marca como fallida la que haya quedado a medias. La importación lee la lista con Apache POI (`util/ListaDelProveedorUtil`: busca la fila de títulos con «Código» y «Precio c/ IVA», y numera las filas inválidas como las muestra Excel), reemplaza la tabla `articulo_de_proveedor` entera y, en la misma transacción, le pone el precio público a cada producto cuyo `code` está en la lista. El precio público es el precio con IVA más `business_config.margen_porcentaje`, redondeado al peso (`util/PrecioPublicoUtil`); el margen se edita en el panel, no sale en `GET /api/config` y, al cambiarlo, se recalculan los productos de la lista. Procesar una lista o cambiar el margen registra `business_config.precios_actualizados_en`, la fecha que el catálogo muestra al pie. `GET /api/admin/lista-del-proveedor` busca en la lista por palabras de la descripción o por código o código de barras exactos, paginado, y marca lo que ya está cargado; `POST /api/admin/lista-del-proveedor/cargar` crea productos con los códigos elegidos en una categoría.
 
 **Fotos del proveedor.** Al cargar artículos desde la lista, `service/foto` copia a Cloudinary la foto pública de cada producto nuevo, una sola vez: le pide a Cloudinary, con una subida firmada, que la traiga de la ficha del proveedor, y le pone la dirección al producto si sigue sin foto. Corre de a una foto por vez en un hilo aparte, así que la respuesta no espera; la cola vive en memoria. Sin las variables de Cloudinary, no se encola nada.
 
@@ -195,7 +195,7 @@ Requisitos: Java 21 y un motor de contenedores (Podman o Docker).
 
 ```bash
 docker compose up -d          # MySQL 9 en 127.0.0.1:3308
-cp .env.example .env          # completar JWT_SECRET y ADMIN_*
+cp .env.example .env          # completar JWT_SECRET y ADMIN_PASSWORD_HASH
 ./mvnw spring-boot:run        # API en http://localhost:8080
 ```
 

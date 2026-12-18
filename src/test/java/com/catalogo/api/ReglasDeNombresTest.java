@@ -22,20 +22,18 @@ class ReglasDeNombresTest {
     @ArchTest
     static final ArchRule repositorios = classes()
             .that().resideInAPackage(BASE + ".repository..").and().areTopLevelClasses()
-            .should().haveSimpleNameEndingWith("Repository")
+            .should().haveSimpleNameEndingWith("Repository").orShould().haveSimpleNameEndingWith("RepositoryImpl")
             .allowEmptyShould(true);
 
     @ArchTest
     static final ArchRule interfacesDeMapper = classes()
-            .that().resideInAPackage(BASE + ".mapper").and().areTopLevelClasses()
-            .should().beInterfaces().andShould().haveSimpleNameEndingWith("Mapper")
-            .allowEmptyShould(true);
+            .that().resideInAPackage(BASE + ".mapper.*").and().areTopLevelClasses()
+            .should().beInterfaces().andShould().haveSimpleNameEndingWith("Mapper");
 
     @ArchTest
     static final ArchRule implementacionesDeMapper = classes()
-            .that().resideInAPackage(BASE + ".mapper.impl..").and().areTopLevelClasses()
-            .should().haveSimpleNameEndingWith("MapperImpl")
-            .allowEmptyShould(true);
+            .that().resideInAPackage(BASE + ".mapper.*.impl").and().areTopLevelClasses()
+            .should().haveSimpleNameEndingWith("MapperImpl");
 
     @ArchTest
     static final ArchRule excepciones = classes()

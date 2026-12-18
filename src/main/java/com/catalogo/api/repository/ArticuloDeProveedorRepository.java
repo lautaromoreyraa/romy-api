@@ -5,5 +5,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface ArticuloDeProveedorRepository
-        extends JpaRepository<ArticuloDeProveedor, String>, JpaSpecificationExecutor<ArticuloDeProveedor> {
+        extends JpaRepository<ArticuloDeProveedor, String>, JpaSpecificationExecutor<ArticuloDeProveedor>, ArticuloDeProveedorLotesRepository {
 }
