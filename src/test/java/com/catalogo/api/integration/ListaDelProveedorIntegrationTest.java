@@ -152,7 +152,7 @@ class ListaDelProveedorIntegrationTest {
 
         JsonNode carga = subir(lista);
 
-        assertThat(carga.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(carga.get("estado").asString()).isEqualTo("TERMINADA");
         assertThat(carga.at("/resultado/filasInvalidas").size()).isOne();
         assertThat(carga.at("/resultado/filasInvalidas/0").asInt()).isEqualTo(fila);
         assertThat(precioDe(valido)).isEqualByComparingTo("99999999.00");
@@ -182,12 +182,13 @@ class ListaDelProveedorIntegrationTest {
         JsonNode carga = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "LAPIZ", "7790000000011", "$ 200,00"));
 
-        assertThat(carga.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(carga.get("estado").asString()).isEqualTo("TERMINADA");
         assertThat(precioDe(producto)).isEqualByComparingTo("280.00");
         assertThat(errorDeMysql.get()).as("MySQL debe rechazar FOR UPDATE NOWAIT por el bloqueo").isEqualTo(3572);
     }
 
     @Test
+    @SuppressWarnings("try")
     void vencerInterrumpeLaLecturaYLaSegundaCargaTerminaAntesDeLiberarLaPrimera() throws Exception {
         Product producto = guardar("Lápiz", "33754", "100.00", null);
         Product soloEnLaVencida = guardar("Goma", "33755", "50.00", null);
@@ -272,7 +273,7 @@ class ListaDelProveedorIntegrationTest {
                 .articulo("50000", "GOMA", "3501179316111", "$ 300,00")
                 .articulo("123456789012345678901", "CODIGO LARGO", "3501179316112", "$ 300,00"));
 
-        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacion.get("estado").asString()).isEqualTo("TERMINADA");
         assertThat(importacion.path("terminadaEn").isMissingNode() || importacion.path("terminadaEn").isNull()).isFalse();
         assertThat(importacion.path("error").isMissingNode() || importacion.path("error").isNull()).isTrue();
         JsonNode resultado = importacion.get("resultado");
@@ -299,7 +300,7 @@ class ListaDelProveedorIntegrationTest {
                 .andReturn();
         long id = objectMapper.readTree(respuesta.getResponse().getContentAsString()).get("id").asLong();
 
-        assertThat(esperarQueTermine(id).get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(esperarQueTermine(id).get("estado").asString()).isEqualTo("TERMINADA");
         assertThat(importacionDeListaRepository.findById(id)).isPresent();
     }
 
@@ -310,7 +311,7 @@ class ListaDelProveedorIntegrationTest {
 
         assertThat(subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 1.000,00"))
-                .get("estado").asText()).isEqualTo("TERMINADA");
+                .get("estado").asString()).isEqualTo("TERMINADA");
 
         Product recargado = productRepository.findByIdWithVariants(boligrafo.getId()).orElseThrow();
         assertThat(recargado.getPrice()).isEqualByComparingTo("1400.00");
@@ -324,7 +325,7 @@ class ListaDelProveedorIntegrationTest {
     void subirGuardaCadaArticuloDeLaListaConSusDatos(Formato formato) throws Exception {
         assertThat(subir(ListaDelProveedorDePrueba.delProveedor(formato)
                 .articulo(33754, "**BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB", 3501179316109L, "$ 25.155,90"))
-                .get("estado").asText()).isEqualTo("TERMINADA");
+                .get("estado").asString()).isEqualTo("TERMINADA");
 
         ArticuloDeProveedor articulo = articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "33754").orElseThrow();
         assertThat(articulo.getDescripcion()).isEqualTo("BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB");
@@ -361,7 +362,7 @@ class ListaDelProveedorIntegrationTest {
                 .articulo("33755", "LAPIZ", "2", "$ 10.000,00")
                 .articulo("50000", "GOMA", "3", "$ 300,00"));
 
-        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacion.get("estado").asString()).isEqualTo("TERMINADA");
         assertThat(importacion.get("resultado").has("fotosEnCola")).isFalse();
         assertThat(codigosEncolados()).isEmpty();
     }
@@ -377,8 +378,8 @@ class ListaDelProveedorIntegrationTest {
                 .fila("33754", "BOLIGRAFO OTRO", "$ 99.999,00")
                 .fila("40000", "NUEVO", "$ 10,00"));
 
-        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
-        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
+        assertThat(importacion.get("estado").asString()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asString()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
         assertThat(importacion.path("resultado").isMissingNode() || importacion.path("resultado").isNull()).isTrue();
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
@@ -399,8 +400,8 @@ class ListaDelProveedorIntegrationTest {
                 .articulo("123456789012345678901", "CODIGO LARGO", "1", "$ 100,00")
                 .articulo("33754", "SIN PRECIO", "2", "consultar"));
 
-        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
-        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
+        assertThat(importacion.get("estado").asString()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asString()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
                 .containsExactly("33754");
@@ -420,8 +421,8 @@ class ListaDelProveedorIntegrationTest {
         long id = objectMapper.readTree(respuesta.getResponse().getContentAsString()).get("id").asLong();
 
         JsonNode importacion = esperarQueTermine(id);
-        assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
-        assertThat(importacion.get("error").asText()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
+        assertThat(importacion.get("estado").asString()).isEqualTo("FALLIDA");
+        assertThat(importacion.get("error").asString()).isNotBlank().isNotEqualTo(ERROR_GENERICO);
     }
 
     @Test
@@ -459,7 +460,7 @@ class ListaDelProveedorIntegrationTest {
         JsonNode ultima = ultima();
         assertThat(segunda).isNotEqualTo(primera);
         assertThat(ultima.get("id").asLong()).isEqualTo(segunda);
-        assertThat(ultima.get("estado").asText()).isEqualTo("FALLIDA");
+        assertThat(ultima.get("estado").asString()).isEqualTo("FALLIDA");
     }
 
     @Test
@@ -488,8 +489,8 @@ class ListaDelProveedorIntegrationTest {
         assertThat(importacionDeListaRepository.existsByEstado(EstadoDeImportacion.EN_PROCESO)).isFalse();
 
         JsonNode ultima = ultima();
-        assertThat(ultima.get("estado").asText()).isEqualTo("FALLIDA");
-        assertThat(ultima.get("error").asText())
+        assertThat(ultima.get("estado").asString()).isEqualTo("FALLIDA");
+        assertThat(ultima.get("error").asString())
                 .isEqualTo("La API se reinició mientras se procesaba la lista. Subila de nuevo.");
     }
 
@@ -499,7 +500,7 @@ class ListaDelProveedorIntegrationTest {
         importacionDeListaService.marcarInterrumpidas();
 
         assertThat(subir(ListaDelProveedorDePrueba.delProveedor()
-                .articulo("10001", "UNO", "1", "$ 100,00")).get("estado").asText()).isEqualTo("TERMINADA");
+                .articulo("10001", "UNO", "1", "$ 100,00")).get("estado").asString()).isEqualTo("TERMINADA");
     }
 
     @Test
@@ -575,14 +576,14 @@ class ListaDelProveedorIntegrationTest {
         JsonNode pagina = buscar("boligrafo", 0, 50);
 
         JsonNode azul = pagina.get("articulos").get(0);
-        assertThat(azul.get("codigo").asText()).isEqualTo("10001");
-        assertThat(azul.get("descripcion").asText()).isEqualTo("BOLIGRAFO BIC AZUL");
-        assertThat(azul.get("ean").asText()).isEqualTo("7790000000011");
+        assertThat(azul.get("codigo").asString()).isEqualTo("10001");
+        assertThat(azul.get("descripcion").asString()).isEqualTo("BOLIGRAFO BIC AZUL");
+        assertThat(azul.get("ean").asString()).isEqualTo("7790000000011");
         assertThat(azul.get("precioConIva").decimalValue()).isEqualByComparingTo("1000.00");
         assertThat(azul.get("precioPublico").decimalValue()).isEqualByComparingTo("1400.00");
         assertThat(azul.get("yaCargado").asBoolean()).isFalse();
         JsonNode rojo = pagina.get("articulos").get(1);
-        assertThat(rojo.get("codigo").asText()).isEqualTo("10002");
+        assertThat(rojo.get("codigo").asString()).isEqualTo("10002");
         assertThat(rojo.get("yaCargado").asBoolean()).isTrue();
     }
 
@@ -701,7 +702,7 @@ class ListaDelProveedorIntegrationTest {
 
         JsonNode publica = configuracionPublica();
         assertThat(publica.path("preciosActualizadosEn").isNull()).isFalse();
-        Instant fecha = Instant.parse(publica.get("preciosActualizadosEn").asText());
+        Instant fecha = Instant.parse(publica.get("preciosActualizadosEn").asString());
         assertThat(fecha).isAfter(antes).isBefore(Instant.now().plusSeconds(1));
     }
 
@@ -716,7 +717,7 @@ class ListaDelProveedorIntegrationTest {
                         .content(cuerpoDeMargen("55")))
                 .andExpect(status().isOk());
 
-        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isAfter(antes);
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asString())).isAfter(antes);
     }
 
     @Test
@@ -730,7 +731,7 @@ class ListaDelProveedorIntegrationTest {
                         .content(cuerpoDeMargen("40")))
                 .andExpect(status().isOk());
 
-        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isEqualTo(vieja);
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asString())).isEqualTo(vieja);
     }
 
     @Test
@@ -741,7 +742,7 @@ class ListaDelProveedorIntegrationTest {
         enviar("esto no es un excel".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         esperarQueTermine(ultima().get("id").asLong());
 
-        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asText())).isEqualTo(vieja);
+        assertThat(Instant.parse(configuracionPublica().get("preciosActualizadosEn").asString())).isEqualTo(vieja);
     }
 
     private void fechaDePrecios(Instant fecha) {
@@ -762,7 +763,7 @@ class ListaDelProveedorIntegrationTest {
                 .articulo("10005", "LAPIZ NEGRO", "7790000000059", "$ 300,00")
                 .articulo("10002", "BOLIGRAFO BIC ROJO", "7790000000028", "$ 1.000,00")
                 .articulo("10004", "ADHESIVO VINILICO", "7790000000042", "$ 500,00"));
-        assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(importacion.get("estado").asString()).isEqualTo("TERMINADA");
     }
 
     private ResultActions enviar(byte[] contenido) throws Exception {
@@ -785,7 +786,7 @@ class ListaDelProveedorIntegrationTest {
         long limite = System.nanoTime() + ESPERA_MAXIMA.toNanos();
         while (true) {
             JsonNode ultima = ultima();
-            if (ultima.get("id").asLong() == id && !"EN_PROCESO".equals(ultima.get("estado").asText())) {
+            if (ultima.get("id").asLong() == id && !"EN_PROCESO".equals(ultima.get("estado").asString())) {
                 return ultima;
             }
             assertThat(System.nanoTime()).as("la importación %d sigue en proceso", id).isLessThan(limite);
@@ -833,13 +834,13 @@ class ListaDelProveedorIntegrationTest {
 
     private static List<String> codigos(JsonNode pagina) {
         List<String> codigos = new ArrayList<>();
-        pagina.get("articulos").forEach(articulo -> codigos.add(articulo.get("codigo").asText()));
+        pagina.get("articulos").forEach(articulo -> codigos.add(articulo.get("codigo").asString()));
         return codigos;
     }
 
     private static List<String> descripciones(JsonNode pagina) {
         List<String> descripciones = new ArrayList<>();
-        pagina.get("articulos").forEach(articulo -> descripciones.add(articulo.get("descripcion").asText()));
+        pagina.get("articulos").forEach(articulo -> descripciones.add(articulo.get("descripcion").asString()));
         return descripciones;
     }
 
@@ -894,6 +895,6 @@ class ListaDelProveedorIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }

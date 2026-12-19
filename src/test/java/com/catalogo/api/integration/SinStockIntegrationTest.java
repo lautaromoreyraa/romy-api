@@ -35,7 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -68,7 +68,7 @@ class SinStockIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    private MySQLContainer<?> mysql;
+    private MySQLContainer mysql;
 
     private Category categoria;
     private String token;
@@ -398,6 +398,6 @@ class SinStockIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }

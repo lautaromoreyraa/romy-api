@@ -107,6 +107,6 @@ class ConfirmacionSinSecretoDelWebhookIntegrationTest {
                                 {"username":"admin","password":"test-password-123","turnstileToken":"turnstile-token"}"""))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }

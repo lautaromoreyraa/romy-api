@@ -126,7 +126,7 @@ class AdminSecurityIntegrationTest {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(loginResult.getResponse().getContentAsString());
-        String token = body.get("token").asText();
+        String token = body.get("token").asString();
 
         mockMvc.perform(put("/api/admin/business-config")
                         .header("Authorization", "Bearer " + token)
@@ -319,7 +319,7 @@ class AdminSecurityIntegrationTest {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(loginResult.getResponse().getContentAsString());
-        return body.get("token").asText();
+        return body.get("token").asString();
     }
 
     private String validBusinessConfigBody(String name) {

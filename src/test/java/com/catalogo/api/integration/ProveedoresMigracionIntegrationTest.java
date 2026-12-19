@@ -15,7 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 
 @Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
@@ -30,7 +30,7 @@ class ProveedoresMigracionIntegrationTest {
     private VerificacionHumanaService verificacionHumana;
 
     @Autowired
-    private MySQLContainer<?> mysql;
+    private MySQLContainer mysql;
 
     @Test
     void laV17ConservaElCatalogoYAsociaLosDatosDeLaV16AlPrincipal() {

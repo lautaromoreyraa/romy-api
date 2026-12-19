@@ -335,13 +335,13 @@ class VariosProveedoresIntegrationTest {
         long id = leer(enviarExcel(proveedor, codigo).andExpect(status().isAccepted())).get("id").asLong();
         long limite = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
         JsonNode resultado = ultima(proveedor);
-        while ("EN_PROCESO".equals(resultado.path("estado").asText())) {
+        while ("EN_PROCESO".equals(resultado.path("estado").asString())) {
             assertThat(System.nanoTime()).isLessThan(limite);
             Thread.sleep(50);
             resultado = ultima(proveedor);
         }
         assertThat(resultado.path("id").asLong()).isEqualTo(id);
-        assertThat(resultado.path("estado").asText()).isEqualTo("TERMINADA");
+        assertThat(resultado.path("estado").asString()).isEqualTo("TERMINADA");
         return id;
     }
 
@@ -393,6 +393,6 @@ class VariosProveedoresIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }
