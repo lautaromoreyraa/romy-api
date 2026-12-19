@@ -7,6 +7,7 @@ import com.catalogo.api.dto.response.PedidoAdminResponse;
 import com.catalogo.api.dto.response.PedidoPublicoResponse;
 import com.catalogo.api.enumeration.EstadoDePedido;
 import com.catalogo.api.enumeration.FormaDeEntrega;
+import com.catalogo.api.mapper.pedido.PedidoMapper;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -41,7 +42,7 @@ class PedidoMapperImplTest {
     @Test
     void laRespuestaDelPanelLlevaLaLatitudYLaLongitudDelPedido() {
         PedidoAdminResponse respuesta = mapper.toAdminResponse(pedido(FormaDeEntrega.ENVIO, "Av. Sarmiento 1234",
-                new BigDecimal("-27.451300"), new BigDecimal("-58.986700")));
+                new BigDecimal("-27.451300"), new BigDecimal("-58.986700")), null);
 
         assertThat(respuesta.direccion()).isEqualTo("Av. Sarmiento 1234");
         assertThat(respuesta.latitud()).isEqualByComparingTo("-27.4513");
@@ -50,7 +51,7 @@ class PedidoMapperImplTest {
 
     @Test
     void unPedidoSinCoordenadasDaLatitudYLongitudNulasEnElPanel() {
-        PedidoAdminResponse respuesta = mapper.toAdminResponse(pedido(FormaDeEntrega.RETIRO, null, null, null));
+        PedidoAdminResponse respuesta = mapper.toAdminResponse(pedido(FormaDeEntrega.RETIRO, null, null, null), null);
 
         assertThat(respuesta.latitud()).isNull();
         assertThat(respuesta.longitud()).isNull();
@@ -76,5 +77,12 @@ class PedidoMapperImplTest {
     @Test
     void laRespuestaPublicaNoTieneCoordenadas() {
         assertThat(componentes(PedidoPublicoResponse.class)).doesNotContain("latitud", "longitud");
+    }
+
+    @Test
+    void noPermiteMapearUnPedidoSinIndicarElEnlaceDePago() {
+        assertThat(PedidoMapper.class.getMethods())
+                .noneMatch(m -> (m.getName().equals("toAdminResponse") || m.getName().equals("toPublicoResponse"))
+                        && m.getParameterCount() == 1);
     }
 }

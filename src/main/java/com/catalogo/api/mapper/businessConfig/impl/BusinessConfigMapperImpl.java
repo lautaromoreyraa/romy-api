@@ -9,15 +9,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class BusinessConfigMapperImpl implements BusinessConfigMapper {
 
-    private static final String MONEDA = "ARS";
-
     @Override
     public BusinessConfigResponse toResponse(BusinessConfig config) {
+        return toResponse(config, config.getCurrency());
+    }
+
+    @Override
+    public BusinessConfigResponse toResponse(BusinessConfig config, String currency) {
         return new BusinessConfigResponse(
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                MONEDA,
+                currency,
                 config.getDireccion(),
                 config.getLocalidad(),
                 config.getProvincia(),
@@ -27,11 +30,16 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
 
     @Override
     public AdminBusinessConfigResponse toAdminResponse(BusinessConfig config) {
+        return toAdminResponse(config, config.getCurrency());
+    }
+
+    @Override
+    public AdminBusinessConfigResponse toAdminResponse(BusinessConfig config, String currency) {
         return new AdminBusinessConfigResponse(
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                MONEDA,
+                currency,
                 config.getMargenPorcentaje(),
                 config.getDireccion(),
                 config.getLocalidad(),

@@ -39,7 +39,7 @@ public class PedidoMapperImpl implements PedidoMapper {
     }
 
     @Override
-    public PedidoAdminResponse toAdminResponse(Pedido pedido) {
+    public PedidoAdminResponse toAdminResponse(Pedido pedido, String linkDePago) {
         return new PedidoAdminResponse(
                 pedido.getNumero(),
                 pedido.getIdPublico(),
@@ -54,7 +54,7 @@ public class PedidoMapperImpl implements PedidoMapper {
                 lineas(pedido),
                 pedido.getCostoDeEnvio(),
                 pedido.getTotal(),
-                pedido.getLinkDePago(),
+                linkDePago,
                 pedido.getCreadoEn(),
                 pedido.getConfirmadoEn(),
                 pedido.getVenceEn(),

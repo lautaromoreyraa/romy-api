@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class BusinessConfigServiceImpl implements BusinessConfigService {
 
+    private static final String MONEDA = "ARS";
+
     private final BusinessConfigRepository businessConfigRepository;
     private final BusinessConfigMapper businessConfigMapper;
     private final ListaDelProveedorService listaDelProveedorService;
@@ -25,22 +27,28 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
     @Override
     @Transactional(readOnly = true)
     public BusinessConfigResponse getConfig() {
-        return businessConfigMapper.toResponse(configGuardada());
+        return businessConfigMapper.toResponse(configGuardada(), MONEDA);
     }
 
     @Override
     @Transactional(readOnly = true)
     public AdminBusinessConfigResponse getAdminConfig() {
-        return businessConfigMapper.toAdminResponse(configGuardada());
+        return businessConfigMapper.toAdminResponse(configGuardada(), MONEDA);
     }
 
     @Override
     @Transactional
     public AdminBusinessConfigResponse updateConfig(BusinessConfigUpdateRequest request) {
         BusinessConfig config = configGuardada();
-        config.setName(request.name());
-        config.setLogoUrl(request.logoUrl());
-        config.setWhatsappNumber(request.whatsappNumber());
+        if (request.name() != null) {
+            config.setName(request.name().strip());
+        }
+        if (request.logoUrl() != null) {
+            config.setLogoUrl(textoOpcional(request.logoUrl()));
+        }
+        if (request.whatsappNumber() != null) {
+            config.setWhatsappNumber(request.whatsappNumber());
+        }
         if (request.direccion() != null) {
             config.setDireccion(textoOpcional(request.direccion()));
         }
@@ -54,7 +62,7 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
             config.setHorarios(textoOpcional(request.horarios()));
         }
 
-        return businessConfigMapper.toAdminResponse(config);
+        return businessConfigMapper.toAdminResponse(config, MONEDA);
     }
 
     @Override
@@ -66,7 +74,7 @@ public class BusinessConfigServiceImpl implements BusinessConfigService {
             config.setMargenPorcentaje(request.margenPorcentaje());
             listaDelProveedorService.recalcularPrecios();
         }
-        return businessConfigMapper.toAdminResponse(config);
+        return businessConfigMapper.toAdminResponse(config, MONEDA);
     }
 
     private static String textoOpcional(String texto) {

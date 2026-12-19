@@ -38,6 +38,24 @@ import org.springframework.transaction.annotation.Transactional;
 class ListaDelProveedorServiceImplTest {
 
     @Test
+    void cargarUnCodigoEnMinusculasEncuentraElArticuloEnMayusculas() {
+        var articulos = mock(ArticuloDeProveedorRepository.class);
+        var categorias = mock(CategoryRepository.class);
+        var proveedor = Proveedor.builder().id(1L).build();
+        var articulo = ArticuloDeProveedor.builder().proveedor(proveedor).codigo("ABC")
+                .descripcion("Papel").precioConIva(BigDecimal.TEN).build();
+        when(articulos.findByProveedorIdAndCodigoIn(eq(1L), anyCollection())).thenReturn(List.of(articulo));
+        when(categorias.findById(1L)).thenReturn(Optional.of(Category.builder().id(1L).active(true).build()));
+        var servicio = new ListaDelProveedorServiceImpl(articulos, mock(ProductRepository.class), categorias,
+                mock(BusinessConfigRepository.class), mock(FotosDeProveedorService.class),
+                mock(ImportacionDeListaRepository.class), new ImportacionDeListaMapperImpl(), new RelojDePrueba(Instant.EPOCH));
+
+        var resultado = servicio.cargar(new CargaDeArticulosRequest(1L, List.of("abc"), 1L));
+
+        assertThat(resultado.creados()).isOne();
+    }
+
+    @Test
     void admiteElCodigoAbcEnElExcelYCalculaSuPrecioConElMargenDeRomy() {
         Product producto = Product.builder().proveedor(Proveedor.builder().id(1L).build()).code("ABC").price(BigDecimal.TEN).build();
         ProductRepository productos = mock(ProductRepository.class);
@@ -144,5 +162,40 @@ class ListaDelProveedorServiceImplTest {
             assertThat(producto.getName()).isEqualTo("Artículo sin nombre");
             assertThat(producto.getName()).doesNotContain("33754");
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {600, 601})
+    void soloEscribeHastaLosDiezMinutosAunqueNadieConsulteElPanel(int segundos) {
+        var proveedor = Proveedor.builder().id(1L).build();
+        var fila = com.catalogo.api.domain.ImportacionDeLista.builder().id(7L).proveedor(proveedor)
+                .estado(com.catalogo.api.enumeration.EstadoDeImportacion.EN_PROCESO).iniciadaEn(Instant.EPOCH).build();
+        var importaciones = mock(ImportacionDeListaRepository.class);
+        when(importaciones.buscarBloqueada(7L)).thenReturn(Optional.of(fila));
+        var productos = mock(ProductRepository.class);
+        var producto = Product.builder().proveedor(proveedor).code("ABC").price(BigDecimal.TEN).build();
+        when(productos.findByProveedorIdAndCodeIsNotNull(1L)).thenReturn(List.of(producto));
+        var negocio = mock(BusinessConfigRepository.class);
+        when(negocio.findFirstByOrderByIdAsc()).thenReturn(Optional.of(
+                BusinessConfig.builder().margenPorcentaje(BigDecimal.ZERO).build()));
+        var servicio = new ListaDelProveedorServiceImpl(mock(ArticuloDeProveedorRepository.class), productos,
+                mock(CategoryRepository.class), negocio, mock(FotosDeProveedorService.class), importaciones,
+                new ImportacionDeListaMapperImpl(), new RelojDePrueba(Instant.EPOCH.plusSeconds(segundos)));
+        var archivo = ListaDelProveedorDePrueba.delProveedor().articulo("ABC", "PAPEL", "1", "$ 200,00").comoStream();
+
+        if (segundos == 600) {
+            servicio.subir(1L, archivo, 7L);
+            assertThat(producto.getPrice()).isEqualByComparingTo("200");
+        } else {
+            var error = org.assertj.core.api.Assertions.catchThrowable(() -> servicio.subir(1L, archivo, 7L));
+            assertThat(producto.getPrice()).isEqualByComparingTo("10");
+            assertThat(error).isInstanceOf(com.catalogo.api.exception.ImportacionVencidaException.class);
+        }
+    }
+
+    @Test
+    void elFragmentoDeLotesUsaUnaPreposicion() {
+        assertThat(ArticuloDeProveedorRepository.class.getInterfaces())
+                .extracting(Class::getSimpleName).anyMatch(nombre -> nombre.matches(".*DeLotes.*|.*LotesDe.*|.*PorLotes.*"));
     }
 }

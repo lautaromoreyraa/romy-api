@@ -97,7 +97,7 @@ class VariosProveedoresIntegrationTest {
         sql.update("INSERT INTO business_config (name,whatsapp_number,currency,margen_porcentaje) VALUES ('Romy','123','ARS',40)");
         if (sql.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='proveedor'", Integer.class) > 0) {
             sql.update("DELETE FROM proveedor WHERE id<>1");
-            sql.update("UPDATE proveedor SET url_de_planilla=NULL, url_de_fotos='https://principal.test/fotos/' WHERE id=1");
+            sql.update("UPDATE proveedor SET url_de_planilla=?, url_de_fotos='https://principal.test/fotos/' WHERE id=1", PRINCIPAL);
         }
     }
 
@@ -171,12 +171,12 @@ class VariosProveedoresIntegrationTest {
     }
 
     @Test
-    void unProductoManualPuedeQuedarSinProveedor() throws Exception {
+    void unProductoSinCodigoRecibeElProveedorInicial() throws Exception {
         var manual = Map.of("categoryId", categoria, "name", "Manual", "price", 50, "active", true);
         var respuesta = enviar(post(PRODUCTOS), manual).andExpect(status().isCreated());
         JsonNode producto = leer(respuesta);
-        assertThat(producto.path("proveedorId").isNull()).isTrue();
-        assertThat(producto.path("proveedorNombre").isNull()).isTrue();
+        assertThat(producto.path("proveedorId").asLong()).isOne();
+        assertThat(producto.path("proveedorNombre").asString()).isEqualTo("Proveedor principal");
         enviar(put(PRODUCTOS + "/" + producto.get("id").asLong()), manual).andExpect(status().isOk());
     }
 
@@ -212,7 +212,10 @@ class VariosProveedoresIntegrationTest {
         long b = producto(otro, "123");
         subir(1, "123");
         subir(otro, "123");
-        sql.update("UPDATE articulo_de_proveedor SET precio_con_iva=400 WHERE proveedor_id=?", otro);
+        enviar(put(PROVEEDORES + "/" + otro), new Datos("Otro", CSV, null)).andExpect(status().isOk());
+        when(descarga.descargar(CSV)).thenReturn("codigo,precio\n123,400\n");
+        panel(post(SINCRONIZAR).param("proveedorId", String.valueOf(otro))).andExpect(status().isOk());
+        precio(b, "560");
         enviar(put("/api/admin/business-config/margen"), Map.of("margenPorcentaje", 50)).andExpect(status().isOk());
         precio(a, "300");
         precio(b, "600");
@@ -269,13 +272,13 @@ class VariosProveedoresIntegrationTest {
                 .andExpect(jsonPath("$[0].sinCambios").value(0))
                 .andExpect(jsonPath("$[0].codigosSinProducto[0]").value("ZZ"))
                 .andExpect(jsonPath("$[0].filasInvalidas").isEmpty());
-        precio(a, "350");
+        precio(a, "490");
         precio(b, "50");
         verify(descarga, org.mockito.Mockito.never()).descargar(PRINCIPAL);
     }
 
     @Test
-    void sinFiltroSincronizaLasPlanillasConfiguradasYReservaLaVariableParaElPrincipal() throws Exception {
+    void sinFiltroSincronizaTodasLasPlanillasConfiguradas() throws Exception {
         long otro = crear("Otro", CSV, null);
         long sin = crear("Sin lista", null, null);
         long a = producto(1, "ABC");
@@ -285,8 +288,8 @@ class VariosProveedoresIntegrationTest {
         panel(post(SINCRONIZAR).param("proveedorId", String.valueOf(sin))).andExpect(status().isBadRequest());
         panel(post(SINCRONIZAR)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[*].nombre", org.hamcrest.Matchers.containsInAnyOrder("Proveedor principal", "Otro")));
-        precio(a, "350");
-        precio(b, "400");
+        precio(a, "490");
+        precio(b, "560");
     }
 
     @Test
@@ -305,9 +308,9 @@ class VariosProveedoresIntegrationTest {
         when(descarga.descargar(PRINCIPAL)).thenThrow(PlanillaDePreciosException.class);
         when(descarga.descargar(CSV)).thenReturn("codigo,precio\nABC,380\n");
         precios.sincronizarSiVencio();
-        verify(descarga).descargar(PRINCIPAL);
-        verify(descarga).descargar(CSV);
-        precio(id, "380");
+        verify(descarga, timeout(5000)).descargar(PRINCIPAL);
+        verify(descarga, timeout(5000)).descargar(CSV);
+        org.awaitility.Awaitility.await().untilAsserted(() -> precio(id, "532"));
     }
 
     private void buscar(long proveedor, boolean cargado) throws Exception {
@@ -394,5 +397,274 @@ class VariosProveedoresIntegrationTest {
                 .andReturn();
 
         return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
+    }
+
+    private static String planillaAlArrancar;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void leerLaConfiguracionInicial(@Autowired JdbcTemplate base) {
+        planillaAlArrancar = base.queryForObject("SELECT url_de_planilla FROM proveedor WHERE id=1", String.class);
+    }
+
+    @Test
+    void alArrancarCopiaLaUrlAlProveedorInicial() {
+        assertThat(planillaAlArrancar).isEqualTo(PRINCIPAL);
+    }
+
+    @Test
+    void quitarLaPlanillaDelPrincipalDesactivaLaSincronizacionIndividual() throws Exception {
+        enviar(put(PROVEEDORES + "/1"), new Datos("Proveedor principal", null, null)).andExpect(status().isOk());
+        panel(post(SINCRONIZAR).param("proveedorId", "1")).andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(descarga);
+    }
+
+    @Test
+    void cargarEncuentraElCodigoAunqueCambienLasMayusculas() throws Exception {
+        subir(1, "ABC");
+        enviar(post(LISTA + "/cargar"), Map.of("proveedorId", 1, "categoryId", categoria,
+                "codigos", List.of("abc"))).andExpect(status().isOk()).andExpect(jsonPath("$.creados").value(1));
+        assertThat(sql.queryForObject("SELECT price FROM product WHERE code='ABC'", Integer.class)).isEqualTo(280);
+    }
+
+    private ResultActions margen(String valor) throws Exception {
+        return enviar(put("/api/admin/business-config/margen"), Map.of("margenPorcentaje", new java.math.BigDecimal(valor)));
+    }
+
+    @Test
+    void elMargenAdmiteDosDecimalesYRechazaElTercero() throws Exception {
+        margen("12.34").andExpect(status().isOk());
+        margen("12.345").andExpect(status().isBadRequest());
+        panel(get("/api/admin/business-config")).andExpect(jsonPath("$.margenPorcentaje").value(12.34));
+    }
+
+    @Test
+    void rechazaElMargenQueDesbordaConElNombreDelProductoYSinCambiosParciales() throws Exception {
+        margen("0").andExpect(status().isOk());
+        long normal = producto(1, "AAA");
+        long caro = producto(1, "BBB");
+        sql.update("UPDATE product SET name='Resma especial' WHERE id=?", caro);
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nAAA,100\nBBB,80000000\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        precio(caro, "80000000");
+        margen("40").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", org.hamcrest.Matchers.containsString("Resma especial")));
+        precio(normal, "100");
+        precio(caro, "80000000");
+        panel(get("/api/admin/business-config")).andExpect(jsonPath("$.margenPorcentaje").value(0.0));
+    }
+
+    private JsonNode unicoProducto() throws Exception {
+        return leer(panel(get(PRODUCTOS)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))).get(0);
+    }
+
+    private ResultActions editar(long id, long version, int precio) throws Exception {
+        var datos = new java.util.HashMap<>(cuerpo(1, "ABC"));
+        datos.put("price", precio);
+        datos.put("version", version);
+        return enviar(put(PRODUCTOS + "/" + id), datos);
+    }
+
+    @Test
+    void elCsvGuardaElCostoAplicaElMargenYLaEdicionViejaNoRevierteElCambio() throws Exception {
+        long id = producto(1, "ABC");
+        var antes = unicoProducto();
+        assertThat(antes.has("costo")).isTrue();
+        assertThat(antes.path("costo").isNull()).isTrue();
+        assertThat(antes.path("version").isIntegralNumber()).isTrue();
+        long version = antes.get("version").asLong();
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        var despues = unicoProducto();
+        assertThat(despues.get("version").asLong()).isGreaterThan(version);
+        assertThat(despues.get("costo").asDouble()).isEqualTo(350);
+        assertThat(despues.get("precioEditadoAMano").booleanValue()).isFalse();
+        editar(id, version, 51).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("El producto cambió mientras lo editabas"));
+        precio(id, "490");
+    }
+
+    @Test
+    void elPrecioManualSobreviveAlCsvAlExcelYAlMargenHastaVolverAlCalculado() throws Exception {
+        long id = producto(1, "ABC");
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n", "codigo,precio\nABC,400\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        editar(id, unicoProducto().path("version").asLong(), 777).andExpect(status().isOk())
+                .andExpect(jsonPath("$.precioEditadoAMano").value(true));
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        precio(id, "777");
+        assertThat(unicoProducto().get("costo").asDouble()).isEqualTo(400);
+        subir(1, "ABC");
+        precio(id, "777");
+        assertThat(unicoProducto().get("costo").asDouble()).isEqualTo(200);
+        margen("50").andExpect(status().isOk());
+        precio(id, "777");
+        assertThat(unicoProducto().get("precioEditadoAMano").booleanValue()).isTrue();
+        panel(post(PRODUCTOS + "/" + id + "/precio-calculado")).andExpect(status().is2xxSuccessful());
+        precio(id, "300");
+        assertThat(unicoProducto().get("precioEditadoAMano").booleanValue()).isFalse();
+        margen("60").andExpect(status().isOk());
+        precio(id, "320");
+    }
+
+    @Test
+    void noPuedeVolverAlPrecioCalculadoSinCosto() throws Exception {
+        long id = producto(1, "ABC");
+        panel(post(PRODUCTOS + "/" + id + "/precio-calculado")).andExpect(status().isBadRequest());
+        precio(id, "50");
+    }
+
+    @Test
+    void editarSinCambiarElPrecioNoLoMarcaComoManual() throws Exception {
+        long id = producto(1, "ABC");
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        var datos = new java.util.HashMap<>(cuerpo(1, "ABC"));
+        datos.put("name", "Cuaderno rayado");
+        datos.put("price", 490);
+        datos.put("version", unicoProducto().path("version").asLong());
+        enviar(put(PRODUCTOS + "/" + id), datos).andExpect(status().isOk());
+        margen("50").andExpect(status().isOk());
+        precio(id, "525");
+        assertThat(unicoProducto().path("precioEditadoAMano").isBoolean()).isTrue();
+        assertThat(unicoProducto().get("precioEditadoAMano").booleanValue()).isFalse();
+    }
+
+    @Test
+    void soloUnCambioDePrecioPorCsvAvanzaLaFechaPublica() throws Exception {
+        producto(1, "ABC");
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/config")).andExpect(jsonPath("$.preciosActualizadosEn").isNotEmpty());
+        sql.update("UPDATE business_config SET precios_actualizados_en='2020-01-01 00:00:00'");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/config")).andExpect(jsonPath("$.preciosActualizadosEn").value("2020-01-01T00:00:00Z"));
+    }
+
+    @Test
+    void guardarSoloHorariosConservaElLogoYLosDemasDatosYElLogoVacioLoQuita() throws Exception {
+        String ruta = "/api/admin/business-config";
+        String logo = "https://res.cloudinary.com/demo/logo.png";
+        sql.update("UPDATE business_config SET logo_url=?, whatsapp_number='5493624123456',direccion='Calle 1'", logo);
+        enviar(put(ruta), Map.of("horarios", "Lunes")).andExpect(status().isOk());
+        panel(get(ruta)).andExpect(jsonPath("$.horarios").value("Lunes"))
+                .andExpect(jsonPath("$.logoUrl").value(logo)).andExpect(jsonPath("$.name").value("Romy"))
+                .andExpect(jsonPath("$.whatsappNumber").value("5493624123456"))
+                .andExpect(jsonPath("$.direccion").value("Calle 1"));
+        enviar(put(ruta), Map.of("logoUrl", "")).andExpect(status().isOk());
+        panel(get(ruta)).andExpect(jsonPath("$.logoUrl").isEmpty()).andExpect(jsonPath("$.horarios").value("Lunes"));
+    }
+
+    @Test
+    void omitirSoloElLogoNoLoBorra() throws Exception {
+        String logo = "https://res.cloudinary.com/demo/logo.png";
+        sql.update("UPDATE business_config SET logo_url=?", logo);
+        enviar(put("/api/admin/business-config"), Map.of("name", "Otro", "whatsappNumber", "5493624123456"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.logoUrl").value(logo));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void rechazaElNombreOWhatsappVaciosSiEstanPresentes(String vacio) throws Exception {
+        String ruta = "/api/admin/business-config";
+        enviar(put(ruta), Map.of("name", vacio, "whatsappNumber", "5493624123456")).andExpect(status().isBadRequest());
+        enviar(put(ruta), Map.of("name", "Romy", "whatsappNumber", vacio)).andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void elCatalogoRespondeConElPrecioDeLaBaseMientrasSeDescargaLaPlanilla(boolean detalle) throws Exception {
+        long id = producto(1, "ABC");
+        var inicio = new java.util.concurrent.CountDownLatch(1);
+        var liberar = new java.util.concurrent.CountDownLatch(1);
+        when(descarga.descargar(PRINCIPAL)).thenAnswer(llamada -> {
+            inicio.countDown();
+            liberar.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return "codigo,precio\nABC,350\n";
+        });
+        try (var tareas = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var respuesta = tareas.submit(() -> mockMvc.perform(get(detalle ? "/api/products/" + id : "/api/products")));
+            try {
+                assertThat(inicio.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                respuesta.get(2, java.util.concurrent.TimeUnit.SECONDS).andExpect(status().isOk())
+                        .andExpect(jsonPath(detalle ? "$.price" : "$[0].price").value(50.0));
+            } finally {
+                liberar.countDown();
+            }
+        }
+        org.awaitility.Awaitility.await().untilAsserted(() -> precio(id, "490"));
+    }
+
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.catalogo.api.repository.ProductRepository productos;
+
+    @Test
+    void laEscrituraDelCsvNoRevierteUnaReasignacionNiElStockNiLaFotoDelPanel() throws Exception {
+        long id = producto(1, "ABC");
+        long otro = crear("Otro", null, null);
+        var cambio = new java.util.concurrent.atomic.AtomicBoolean();
+        org.mockito.Mockito.doAnswer(llamada -> {
+            var leidos = org.mockito.Mockito.mockingDetails(productos).getMockCreationSettings()
+                    .getDefaultAnswer().answer(llamada);
+            if (cambio.compareAndSet(false, true)) {
+                try (var tareas = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                    tareas.submit(() -> {
+                        var datos = new java.util.HashMap<>(cuerpo(otro, "ABC"));
+                        datos.put("sinStock", true);
+                        datos.put("imageUrl", "https://res.cloudinary.com/demo/foto.jpg");
+                        datos.put("version", unicoProducto().path("version").asLong());
+                        enviar(put(PRODUCTOS + "/" + id), datos).andExpect(status().isOk());
+                        return true;
+                    }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+                }
+            }
+            return leidos;
+        }).when(productos).findByProveedorIdAndCodeIsNotNull(1L);
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n");
+        panel(post(SINCRONIZAR)).andExpect(resultado -> assertThat(resultado.getResponse().getStatus()).isIn(200, 409, 502));
+        assertThat(cambio.get()).isTrue();
+        panel(get(PRODUCTOS)).andExpect(jsonPath("$[0].proveedorId").value(otro))
+                .andExpect(jsonPath("$[0].sinStock").value(true))
+                .andExpect(jsonPath("$[0].imageUrl").value("https://res.cloudinary.com/demo/foto.jpg"));
+        precio(id, "50");
+    }
+
+    @Test
+    void guardarDosVecesSeguidasConLaVersionDevueltaPorLaEdicionNoDa409() throws Exception {
+        long id = producto(1, "ABC");
+        long versionInicial = unicoProducto().get("version").asLong();
+
+        JsonNode primera = leer(editar(id, versionInicial, 60).andExpect(status().isOk()));
+        assertThat(primera.get("version").asLong()).isGreaterThan(versionInicial);
+
+        JsonNode segunda = leer(editar(id, primera.get("version").asLong(), 70).andExpect(status().isOk()));
+        assertThat(segunda.get("version").asLong()).isGreaterThan(primera.get("version").asLong());
+        precio(id, "70");
+    }
+
+    @Test
+    void guardarLuegoDeCambiarSinStockConLaVersionDevueltaNoDa409() throws Exception {
+        long id = producto(1, "ABC");
+        long versionInicial = unicoProducto().get("version").asLong();
+
+        JsonNode trasSinStock = leer(enviar(put(PRODUCTOS + "/" + id + "/sin-stock"), Map.of("sinStock", true))
+                .andExpect(status().isOk()));
+        assertThat(trasSinStock.get("version").asLong()).isGreaterThan(versionInicial);
+
+        editar(id, trasSinStock.get("version").asLong(), 80).andExpect(status().isOk());
+        precio(id, "80");
+    }
+
+    @Test
+    void guardarLuegoDeVolverAlPrecioCalculadoConLaVersionDevueltaNoDa409() throws Exception {
+        long id = producto(1, "ABC");
+        when(descarga.descargar(PRINCIPAL)).thenReturn("codigo,precio\nABC,350\n");
+        panel(post(SINCRONIZAR)).andExpect(status().isOk());
+
+        JsonNode manual = leer(editar(id, unicoProducto().get("version").asLong(), 777).andExpect(status().isOk()));
+        JsonNode calculado = leer(panel(post(PRODUCTOS + "/" + id + "/precio-calculado")).andExpect(status().isOk()));
+        assertThat(calculado.get("version").asLong()).isGreaterThan(manual.get("version").asLong());
+
+        editar(id, calculado.get("version").asLong(), 500).andExpect(status().isOk());
+        precio(id, "500");
     }
 }

@@ -96,6 +96,9 @@ class SincronizacionDePreciosServiceImplTest {
     }
 
     private SincronizacionDePreciosServiceImpl servicio() {
+        var principal = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla(URL).build();
+        when(proveedores.findAllByOrderByNombreAsc()).thenReturn(List.of(principal));
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(principal));
         return servicioConUrl(URL);
     }
 
@@ -283,7 +286,7 @@ class SincronizacionDePreciosServiceImplTest {
 
         servicio().sincronizar(1L);
 
-        assertThat(muzza.getPrice()).isEqualByComparingTo("1234.50");
+        assertThat(muzza.getPrice()).isEqualByComparingTo("1235.00");
     }
 
     @Test
@@ -353,17 +356,33 @@ class SincronizacionDePreciosServiceImplTest {
     }
 
     @Test
-    void laSincronizacionEsTransaccionalParaQueSeaTodoONada() throws NoSuchMethodException {
+    void laDescargaCorreFueraDeLaTransaccionYLaEscrituraSeEjecutaEnTransaccion() throws NoSuchMethodException {
         Method sincronizar = SincronizacionDePreciosServiceImpl.class.getMethod("sincronizar", Long.class);
+        if (sincronizar.isAnnotationPresent(Transactional.class)) {
+            assertThat(sincronizar.getAnnotation(Transactional.class).propagation())
+                    .isEqualTo(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED);
+        }
+        if (SincronizacionDePreciosServiceImpl.class.isAnnotationPresent(Transactional.class)) {
+            assertThat(SincronizacionDePreciosServiceImpl.class.getAnnotation(Transactional.class).propagation())
+                    .isEqualTo(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED);
+        }
+        var tx = org.mockito.Mockito.mock(org.springframework.transaction.support.TransactionOperations.class);
+        when(tx.execute(any())).thenAnswer(llamada -> {
+            org.springframework.transaction.support.TransactionCallback<?> accion = llamada.getArgument(0);
+            return accion.doInTransaction(new org.springframework.transaction.support.SimpleTransactionStatus());
+        });
+        var principal = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla(URL).build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(principal));
+        producto(1, "PIZ-01", "8000.00");
+        planilla("codigo,precio\nPIZ-01,9000\n");
+        var servicio = new SincronizacionDePreciosServiceImpl(
+                productRepository, descarga, new PropiedadesDePlanillaDePrecios(URL, VIGENCIA), reloj, proveedores, tx);
 
-        boolean transaccional = sincronizar.isAnnotationPresent(Transactional.class)
-                || SincronizacionDePreciosServiceImpl.class.isAnnotationPresent(Transactional.class);
+        servicio.sincronizar(1L);
 
-        assertThat(transaccional).isTrue();
-        Transactional anotacion = sincronizar.isAnnotationPresent(Transactional.class)
-                ? sincronizar.getAnnotation(Transactional.class)
-                : SincronizacionDePreciosServiceImpl.class.getAnnotation(Transactional.class);
-        assertThat(anotacion.readOnly()).isFalse();
+        org.mockito.InOrder orden = org.mockito.Mockito.inOrder(descarga, tx);
+        orden.verify(descarga).descargar(URL);
+        orden.verify(tx).execute(any());
     }
 
     @ParameterizedTest
@@ -573,16 +592,16 @@ class SincronizacionDePreciosServiceImplTest {
     }
 
     @Test
-    void unPrecioQueNoEntraEnLaColumnaHaceInvalidaLaFilaYElMaximoExactoVale() {
+    void rechazaElDesbordeDespuesDeRedondearComoEnElExcel() {
         Product grande = producto(1, "PIZ-01", "8000.00");
         Product enElBorde = producto(2, "PIZ-02", "8000.00");
-        planilla("codigo,precio\nPIZ-01,\"100.000.000,00\"\nPIZ-02,\"99.999.999,99\"\n");
+        planilla("codigo,precio\nPIZ-01,\"99.999.999,99\"\nPIZ-02,\"99.999.999,49\"\nPIZ-03,\"100.000.000,00\"\n");
 
         SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
-        assertThat(respuesta.filasInvalidas()).containsExactly(2);
+        assertThat(respuesta.filasInvalidas()).containsExactly(2, 4);
         assertThat(grande.getPrice()).isEqualByComparingTo("8000.00");
-        assertThat(enElBorde.getPrice()).isEqualByComparingTo("99999999.99");
+        assertThat(enElBorde.getPrice()).isEqualByComparingTo("99999999.00");
     }
 
     @Test
@@ -608,5 +627,78 @@ class SincronizacionDePreciosServiceImplTest {
         assertThat(registro.list).extracting(ILoggingEvent::getLevel).containsAnyOf(Level.WARN, Level.ERROR);
         assertThat(a.getPrice()).isEqualByComparingTo("100");
         assertThat(b.getPrice()).isEqualByComparingTo("350");
+    }
+
+    @Test
+    void alBorrarLaPlanillaDelPrincipalNoUsaLaVariableComoRespaldo() {
+        assertThatThrownBy(() -> servicioConUrl(URL).sincronizar(1L))
+                .isInstanceOf(com.catalogo.api.exception.ProveedorSinPlanillaException.class);
+        verify(descarga, never()).descargar(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unaSincronizacionManualNoSeSuperponeConOtraManualONacidaPorVencimiento(boolean automatica)
+            throws Exception {
+        var servicio = servicio();
+        var primera = new java.util.concurrent.CountDownLatch(1);
+        var segunda = new java.util.concurrent.CountDownLatch(1);
+        var liberar = new java.util.concurrent.CountDownLatch(1);
+        when(descarga.descargar(URL)).thenAnswer(llamada -> {
+            primera.countDown();
+            liberar.await(5, TimeUnit.SECONDS);
+            return "codigo,precio\nABC,100\n";
+        }).thenAnswer(llamada -> {
+            segunda.countDown();
+            return "codigo,precio\nABC,200\n";
+        });
+        try (var tareas = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var inicio = tareas.submit(() -> {
+                if (automatica) {
+                    servicio.sincronizarSiVencio();
+                } else {
+                    servicio.sincronizar(1L);
+                }
+            });
+            try {
+                assertThat(primera.await(2, TimeUnit.SECONDS)).isTrue();
+                var intento = new java.util.concurrent.CountDownLatch(1);
+                tareas.submit(() -> {
+                    intento.countDown();
+                    return servicio.sincronizar(1L);
+                });
+                assertThat(intento.await(2, TimeUnit.SECONDS)).isTrue();
+                assertThat(segunda.await(500, TimeUnit.MILLISECONDS)).isFalse();
+            } finally {
+                liberar.countDown();
+                inicio.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    void alArrancarCopiaLaUrlSiElProveedorInicialNoTienePlanilla() throws NoSuchMethodException {
+        var escucha = SincronizacionDePreciosServiceImpl.class
+                .getMethod("copiarPlanillaInicial")
+                .getAnnotation(org.springframework.context.event.EventListener.class);
+        assertThat(escucha).isNotNull();
+        assertThat(escucha.value()).containsExactly(org.springframework.boot.context.event.ApplicationReadyEvent.class);
+
+        var inicial = Proveedor.builder().id(1L).nombre("Principal").build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(inicial));
+
+        servicioConUrl(URL).copiarPlanillaInicial();
+
+        assertThat(inicial.getUrlDePlanilla()).isEqualTo(URL);
+    }
+
+    @Test
+    void alArrancarNoPisaLaPlanillaSiElProveedorInicialYaTieneUna() {
+        var inicial = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla("https://propia.test/lista").build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(inicial));
+
+        servicioConUrl(URL).copiarPlanillaInicial();
+
+        assertThat(inicial.getUrlDePlanilla()).isEqualTo("https://propia.test/lista");
     }
 }

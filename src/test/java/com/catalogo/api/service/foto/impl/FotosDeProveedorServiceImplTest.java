@@ -308,4 +308,23 @@ class FotosDeProveedorServiceImplTest {
         assertThat(fotos.encolar(proveedor, List.of("ABC"))).isZero();
         assertThat(pendientes).isEmpty();
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void descartaLaFotoSiDuranteLaDescargaCambioElProveedorOElCodigo(boolean cambiaProveedor) {
+        var articulo = producto("33754", null);
+        when(subida.subirDesdeUrl(anyString(), anyString())).thenAnswer(llamada -> {
+            if (cambiaProveedor) {
+                articulo.setProveedor(Proveedor.builder().id(2L).build());
+            } else {
+                articulo.setCode("33755");
+            }
+            return "https://foto.test/33754.jpg";
+        });
+
+        servicio().encolar(PRINCIPAL, List.of("33754"));
+
+        verify(subida).subirDesdeUrl(anyString(), anyString());
+        assertThat(articulo.getImageUrl()).isNull();
+    }
 }

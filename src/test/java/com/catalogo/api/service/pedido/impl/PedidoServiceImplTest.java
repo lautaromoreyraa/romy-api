@@ -736,6 +736,7 @@ class PedidoServiceImplTest {
         pedido.setConfirmadoEn(AHORA.minus(Duration.ofHours(1)));
 
         assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isNull();
     }
 
     @Test
@@ -1078,10 +1079,12 @@ class PedidoServiceImplTest {
         Pedido pedido = confirmadoConPreferencia();
         reloj.avanzar(Duration.ofHours(23).minusSeconds(1));
         assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isEqualTo(LINK);
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isEqualTo(LINK);
 
         reloj.avanzar(Duration.ofSeconds(1 + segundosDespues));
 
         assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isNull();
         assertThat(pedido.getLinkDePago()).isEqualTo(LINK);
     }
 

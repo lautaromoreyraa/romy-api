@@ -16,11 +16,15 @@ public record AdminProductResponse(
         List<AdminProductVariantResponse> variants,
         Long proveedorId,
         String proveedorNombre,
+        Long version,
+        BigDecimal costo,
+        boolean precioEditadoAMano,
         boolean sinStock) {
 
     public AdminProductResponse(Long id, String code, String name, String description, String imageUrl,
             BigDecimal price, Long categoryId, Boolean active, Integer displayOrder,
             List<AdminProductVariantResponse> variants, boolean sinStock) {
-        this(id, code, name, description, imageUrl, price, categoryId, active, displayOrder, variants, null, null, sinStock);
+        this(id, code, name, description, imageUrl, price, categoryId, active, displayOrder, variants,
+                null, null, null, null, false, sinStock);
     }
 }

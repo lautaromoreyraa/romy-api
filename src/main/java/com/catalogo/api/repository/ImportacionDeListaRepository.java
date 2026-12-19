@@ -9,7 +9,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface ImportacionDeListaRepository extends JpaRepository<ImportacionDeLista, Long> {
+public interface ImportacionDeListaRepository
+        extends JpaRepository<ImportacionDeLista, Long>, BloqueoDeImportacionDeListaRepository {
 
     Optional<ImportacionDeLista> findFirstByProveedorIdOrderByIdDesc(Long proveedorId);
 

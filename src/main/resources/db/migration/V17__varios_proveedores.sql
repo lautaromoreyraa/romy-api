@@ -28,4 +28,7 @@ ALTER TABLE product
     ADD FOREIGN KEY (proveedor_id) REFERENCES proveedor(id),
     ADD UNIQUE (proveedor_id, code);
 
-UPDATE product SET proveedor_id = 1 WHERE code IS NOT NULL;
+UPDATE product SET proveedor_id = 1, updated_at = updated_at;
+
+ALTER TABLE product
+    MODIFY COLUMN proveedor_id BIGINT NOT NULL DEFAULT 1;

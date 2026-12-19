@@ -35,7 +35,7 @@ src/main/resources/
 ├── application-dev.yml      base local de docker-compose.yml
 ├── application-prod.yml     base de producción por variables
 └── db/
-    ├── migration/           V1…V17 de Flyway en SQL (salvo V14)
+    ├── migration/           V1…V18 de Flyway en SQL (salvo V14)
     └── dev-seed.sql         datos de ejemplo, sólo para desarrollo
 
 src/main/java/db/migration/      V14, en Java: armoniza los nombres de los productos
@@ -96,12 +96,12 @@ erDiagram
     business_config ||--o{ category : "un negocio"
     category ||--o{ product : agrupa
     product ||--o{ product_variant : "agregados opcionales"
-    proveedor |o--o{ product : suministra
+    proveedor ||--o{ product : suministra
     proveedor ||--o{ articulo_de_proveedor : lista
     proveedor ||--o{ importacion_de_lista : importaciones
     business_config { string name; string logo_url; string whatsapp_number; string currency; string direccion; string localidad; string provincia; string horarios; datetime precios_actualizados_en; decimal margen_porcentaje }
     category { string name; int sort_order; bool active }
-    product { bigint proveedor_id; string code; string name; string description; string image_url; decimal price; bool active; bool sin_stock }
+    product { bigint proveedor_id; string code; string name; string description; string image_url; decimal price; decimal costo; bool precio_editado_a_mano; bigint version; bool active; bool sin_stock }
     product_variant { string name; decimal price; bool active }
     proveedor { bigint id; string nombre; string url_de_planilla; string url_de_fotos; datetime creado_en }
     articulo_de_proveedor { bigint id; bigint proveedor_id; string codigo; string descripcion; string ean; decimal precio_con_iva }
@@ -112,7 +112,7 @@ erDiagram
     pago_de_mercado_pago { string pago_id; bigint pedido_numero; decimal monto; bool coincide }
 ```
 
-`product.sin_stock` es un sí o no que Romy marca a mano: el producto sigue en el catálogo, pero no se puede pedir. Las líneas del pedido copian nombre y precio, así que no cambian si después cambia el producto o se lo borra.
+`product.sin_stock` es un sí o no que Romy marca a mano: el producto sigue en el catálogo, pero no se puede pedir. `product.costo` guarda el costo con IVA recibido de la planilla o de la lista del proveedor; sobre ese costo se aplica el margen para calcular `product.price`, salvo cuando `product.precio_editado_a_mano` está en verdadero porque Romy fijó el precio a mano en el panel. `product.version` (`@Version`) evita que dos ediciones simultáneas o una edición frente a una actualización de precios se pisen: editar con una versión anterior da 409. Las líneas del pedido copian nombre y precio, así que no cambian si después cambia el producto o se lo borra.
 
 `product.price` es el precio base. Las variantes son opcionales y se suman al precio base cuando el cliente las elige.
 
@@ -139,14 +139,15 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 |---|---|---|
 | POST | `/api/admin/login` | `{username, password, turnstileToken, recordar}` → `{token, expiresAt}` |
 | GET | `/api/admin/business-config` | datos del negocio y margen; moneda fija ARS |
-| PUT | `/api/admin/business-config` | actualiza nombre, logo, WhatsApp, dirección, localidad, provincia y horarios |
+| PUT | `/api/admin/business-config` | actualiza parcialmente los datos del negocio (nombre, logo, WhatsApp, dirección, localidad, provincia y horarios); campo ausente = sin cambio |
 | PUT | `/api/admin/business-config/margen` | `{margenPorcentaje}` de 0 a 500; cambia el margen y recalcula los precios si cambió |
 | POST | `/api/admin/imagenes/firma` | `{cloudName, apiKey, timestamp, carpeta, firma, formatosPermitidos}` para subir fotos (sólo jpg, png y webp) a Cloudinary; 503 si no está configurado |
 | GET · POST | `/api/admin/categories` | lista todas (activas e inactivas) · crea |
 | PUT · DELETE | `/api/admin/categories/{id}` | actualiza · borra (409 si tiene productos) |
 | GET · POST | `/api/admin/products` | lista todos con todas sus variantes · crea con sus variantes |
-| PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes · borra en cascada |
+| PUT · DELETE | `/api/admin/products/{id}` | actualiza y reconcilia variantes (con `version`; cambiar el precio marca `precioEditadoAMano`) · borra en cascada |
 | PUT | `/api/admin/products/{id}/sin-stock` | `{sinStock}`: cambia sólo ese dato |
+| POST | `/api/admin/products/{id}/precio-calculado` | vuelve al precio calculado desde `costo` y el margen vigente (`precioEditadoAMano = false`); 400 si no tiene costo o supera el máximo |
 | GET, POST | `/api/admin/proveedores` | lista por nombre o crea con `nombre` obligatorio y dos URL HTTPS opcionales (`urlDePlanilla` y `urlDeFotos`) |
 | PUT | `/api/admin/proveedores/{id}` | edita el nombre y las URL |
 | POST | `/api/admin/lista-del-proveedor` | recibe `archivo` y `proveedorId` como multipart |
@@ -159,11 +160,11 @@ Todos piden `Authorization: Bearer <token>`, salvo el login.
 | POST | `/api/admin/pedidos/{numero}/confirmar` | `{lineas: [{lineaId, cantidad}], costoDeEnvio}`: crea el link de pago; 409 si no está nuevo, si falta Mercado Pago o si el pedido cambió mientras se confirmaba, 502 si Mercado Pago falla |
 | POST | `/api/admin/pedidos/{numero}/rechazar` · `/entregar` | cambia el estado; 409 si la transición no corresponde |
 
-**Proveedores.** Cada fila de `proveedor` tiene nombre único y dos URL HTTPS opcionales. Cada artículo e importación pertenece a un proveedor. Las claves únicas son `(proveedor_id, codigo)` en `articulo_de_proveedor` y `(proveedor_id, code)` en `product`. El panel recibe `proveedorId` al crear o editar y devuelve también `proveedorNombre`. Si se omite el proveedor, un producto con código queda en el principal (1). Un producto manual sin código puede quedar sin proveedor. El catálogo público omite estos datos.
+**Proveedores.** Cada fila de `proveedor` tiene nombre único y dos URL HTTPS opcionales. Todo producto, artículo e importación pertenece a un proveedor (`proveedor_id` obligatorio). Las claves únicas son `(proveedor_id, codigo)` en `articulo_de_proveedor` y `(proveedor_id, code)` en `product`. El panel recibe `proveedorId` al crear o editar y devuelve también `proveedorNombre`, `version`, `costo` y `precioEditadoAMano`. Si se omite el proveedor, cualquier producto (con o sin código) queda asignado al proveedor principal (`1`). El catálogo público omite estos datos.
 
-**Precios desde una planilla.** El CSV lleva columnas `Código` y `Precio`. Solo cambia el precio base de productos del proveedor de la planilla. Acepta montos como `$ 1.234,50` o `1,234.50`. El catálogo sincroniza al vencer la vigencia. El panel recibe una lista de resultados con `proveedorId`, `nombre`, `actualizados`, `sinCambios`, `codigosSinProducto`, `filasInvalidas` y `error`. En la sincronización conjunta, si una planilla falla se registra el error y se continúa con las demás.
+**Precios desde una planilla.** El CSV lleva columnas `Código` y `Precio` (costo mayorista con IVA). Guarda `costo` en cada producto del proveedor cuyo código coincide y calcula `price` aplicando `business_config.margen_porcentaje`, respetando los productos con `precio_editado_a_mano` (a los que sólo les actualiza el costo) y actualizando `precios_actualizados_en` cuando cambia algún precio. Acepta montos como `$ 1.234,50` o `1,234.50`. Al vencer la vigencia (`PRECIOS_PLANILLA_VIGENCIA`), el catálogo dispara la sincronización en segundo plano sin hacer esperar la consulta pública. La sincronización manual toma el bloqueo y descarga las planillas fuera de toda transacción, abriendo una transacción corta por proveedor sólo para aplicar los cambios. El panel recibe una lista de resultados con `proveedorId`, `nombre`, `actualizados`, `sinCambios`, `codigosSinProducto`, `filasInvalidas` y `error`. En la sincronización conjunta, si una planilla falla se registra el error y se continúa con las demás.
 
-**Lista del proveedor.** Romy recibe de su proveedor la lista de precios en Excel (`.xls` o `.xlsx`, hasta 10 MB). `POST /api/admin/lista-del-proveedor` responde 202 con una importación (tabla `importacion_de_lista`) y la procesa en un hilo aparte, de a una importación vigente por vez; `GET /api/admin/lista-del-proveedor/importaciones/ultima` dice cómo terminó. Una carga vencida se interrumpe y deja paso a otra; al arrancar la API marca como fallida la que haya quedado a medias. La importación lee la lista con Apache POI (`util/ListaDelProveedorUtil`: busca la fila de títulos con «Código» y «Precio c/ IVA», y numera las filas inválidas como las muestra Excel), reemplaza solo los artículos de ese proveedor y, en la misma transacción, le pone el precio público a cada producto del mismo proveedor cuyo `code` está en la lista. El precio público es el precio con IVA más `business_config.margen_porcentaje`, redondeado al peso (`util/PrecioPublicoUtil`); el margen se edita en el panel, no sale en `GET /api/config` y, al cambiarlo, se recalcula cada producto con el costo de su proveedor y código. Procesar una lista o cambiar el margen registra `business_config.precios_actualizados_en`, la fecha que el catálogo muestra al pie. `GET /api/admin/lista-del-proveedor` busca en la lista por palabras de la descripción o por código o código de barras exactos, paginado, y marca lo que ya está cargado; `POST /api/admin/lista-del-proveedor/cargar` crea productos con los códigos elegidos en una categoría.
+**Lista del proveedor.** Romy recibe de su proveedor la lista de precios en Excel (`.xls` o `.xlsx`, hasta 10 MB). `POST /api/admin/lista-del-proveedor` responde 202 con una importación (tabla `importacion_de_lista`) y la procesa en un hilo aparte, de a una importación vigente por vez; `GET /api/admin/lista-del-proveedor/importaciones/ultima` dice cómo terminó. Una carga vencida se interrumpe y deja paso a otra; al arrancar la API marca como fallida la que haya quedado a medias. La importación lee la lista con Apache POI (`util/ListaDelProveedorUtil`: busca la fila de títulos con «Código» y «Precio c/ IVA», y numera las filas inválidas como las muestra Excel), reemplaza solo los artículos de ese proveedor y, en la misma transacción, actualiza `costo` y le pone el precio público a cada producto del mismo proveedor cuyo `code` está en la lista (respetando los que tienen `precio_editado_a_mano`). El precio público es el precio con IVA más `business_config.margen_porcentaje`, redondeado al peso (`util/PrecioPublicoUtil`); el margen se edita en el panel, no sale en `GET /api/config` y, al cambiarlo, se recalcula cada producto con `costo` que no tenga `precio_editado_a_mano` (rechazando con 400 si algún precio supera el máximo). Procesar una lista o cambiar el margen registra `business_config.precios_actualizados_en`, la fecha que el catálogo muestra al pie. `GET /api/admin/lista-del-proveedor` busca en la lista por palabras de la descripción o por código o código de barras exactos, paginado, y marca lo que ya está cargado; `POST /api/admin/lista-del-proveedor/cargar` crea productos con los códigos elegidos en una categoría.
 
 **Fotos del proveedor.** Al cargar artículos desde la lista, `service/foto` copia a Cloudinary la foto pública de cada producto nuevo, una sola vez: le pide a Cloudinary, con una subida firmada, que la traiga de la ficha del proveedor, y le pone la dirección al producto si sigue sin foto. Corre de a una foto por vez en un hilo aparte, así que la respuesta no espera; la cola vive en memoria. Sin URL de fotos del proveedor o sin las variables de Cloudinary, no se encola nada.
 
@@ -181,7 +182,7 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `PORT` | puerto HTTP; default `8080` |
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | base de producción (perfil `prod`) |
 | `DB_POOL_MAX`, `DB_POOL_MIN` | tamaño del pool de Hikari; default 5 y 1 |
-| `APP_CORS_ALLOWED_ORIGINS` | orígenes del frontend, separados por coma |
+| `APP_CORS_ALLOWED_ORIGINS` | orígenes del frontend, separados por coma; para `/api/admin/**` sólo se habilitan los orígenes cuyo host empieza con `administracion.` |
 | `JWT_SECRET` | firma del token del panel. **Obligatoria** |
 | `JWT_EXPIRATION_HOURS` | vencimiento del token; default 8 |
 | `JWT_DIAS_AL_RECORDAR` | vencimiento del token con «Recordar este dispositivo»; default 30 |
@@ -191,7 +192,7 @@ Todo se lee de variables. Los secretos no tienen default: sin ellos la aplicaci�
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` | credenciales del panel. **Obligatorias** |
 | `ACCESS_JWT_MODE` | `off` (default), `report` o `enforce` |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUDIENCE` | equipo y aplicación de Cloudflare Access |
-| `PRECIOS_PLANILLA_URL` | planilla de Google publicada como CSV (sólo `https://`). Se usa solo si el proveedor principal carece de URL propia |
+| `PRECIOS_PLANILLA_URL` | planilla de Google publicada como CSV (sólo `https://`). Si está configurada y el proveedor principal no tiene URL propia al arrancar, se copia una sola vez a ese proveedor |
 | `PRECIOS_PLANILLA_VIGENCIA` | cada cuánto el catálogo vuelve a leer la planilla; default `5m` |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | cuenta de Cloudinary para las fotos del proveedor. Vacías, no se copian fotos |
 | `CLOUDINARY_CARPETA` | carpeta de las fotos en Cloudinary; default `romy` |

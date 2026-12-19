@@ -7,7 +7,9 @@ import java.util.List;
 
 public interface ImportacionDeListaMapper {
 
-    ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion);
+    ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion, SubidaDeListaResponse resultado);
+
+    SubidaDeListaResponse aResultado(ImportacionDeLista importacion);
 
     SubidaDeListaResponse aResultado(int articulos, int actualizados, int sinCambios, int fuera, List<Integer> invalidas);
 }

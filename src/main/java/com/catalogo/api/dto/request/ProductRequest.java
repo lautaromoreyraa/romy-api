@@ -19,11 +19,12 @@ public record ProductRequest(
         @NotNull Boolean active,
         @Valid List<ProductVariantRequest> variants,
         Long proveedorId,
+        Long version,
         Boolean sinStock) {
 
     public ProductRequest(String code, String name, String description, String imageUrl, BigDecimal price,
             Long categoryId, Boolean active, List<ProductVariantRequest> variants, Boolean sinStock) {
-        this(code, name, description, imageUrl, price, categoryId, active, variants, null, sinStock);
+        this(code, name, description, imageUrl, price, categoryId, active, variants, null, null, sinStock);
     }
 
     public ProductRequest {

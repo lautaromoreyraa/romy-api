@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @RequiredArgsConstructor
-public class ArticuloDeProveedorLotesRepositoryImpl implements ArticuloDeProveedorLotesRepository {
+public class ArticuloDeProveedorPorLotesRepositoryImpl implements ArticuloDeProveedorPorLotesRepository {
 
     private static final int LOTE = 1000;
 
@@ -24,5 +24,4 @@ public class ArticuloDeProveedorLotesRepositoryImpl implements ArticuloDeProveed
                     lote);
         }
     }
-
 }

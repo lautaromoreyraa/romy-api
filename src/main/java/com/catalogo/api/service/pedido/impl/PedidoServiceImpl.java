@@ -115,10 +115,7 @@ public class PedidoServiceImpl implements PedidoService {
     public PedidoPublicoResponse consultarPublico(String idPublico) {
         Pedido pedido = pedidoRepository.findConLineasPorIdPublico(idPublico)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido no encontrado"));
-        boolean puedePagar = pedido.getEstado() == EstadoDePedido.CONFIRMADO
-                && pedido.getConfirmadoEn() != null
-                && reloj.instant().isBefore(pedido.getConfirmadoEn().plus(PLAZO_PARA_PAGAR));
-        return pedidoMapper.toPublicoResponse(pedido, puedePagar ? pedido.getLinkDePago() : null);
+        return pedidoMapper.toPublicoResponse(pedido, linkDePagoVisible(pedido));
     }
 
     @Override
@@ -130,7 +127,15 @@ public class PedidoServiceImpl implements PedidoService {
     @Override
     @Transactional(readOnly = true)
     public PedidoAdminResponse detalle(Long numero) {
-        return pedidoMapper.toAdminResponse(buscar(numero));
+        Pedido pedido = buscar(numero);
+        return pedidoMapper.toAdminResponse(pedido, linkDePagoVisible(pedido));
+    }
+
+    private String linkDePagoVisible(Pedido pedido) {
+        boolean puedePagar = pedido.getEstado() == EstadoDePedido.CONFIRMADO
+                && pedido.getConfirmadoEn() != null
+                && reloj.instant().isBefore(pedido.getConfirmadoEn().plus(PLAZO_PARA_PAGAR));
+        return puedePagar ? pedido.getLinkDePago() : null;
     }
 
     @Override
@@ -181,7 +186,8 @@ public class PedidoServiceImpl implements PedidoService {
         pedido.setLinkDePago(preferencia.linkDePago());
 
         try {
-            return pedidoMapper.toAdminResponse(pedidoRepository.saveAndFlush(pedido));
+            Pedido guardado = pedidoRepository.saveAndFlush(pedido);
+            return pedidoMapper.toAdminResponse(guardado, linkDePagoVisible(guardado));
         } catch (OptimisticLockingFailureException e) {
             String preferenciaGuardada = pedidoRepository.findById(numero)
                     .map(Pedido::getPreferenciaId).orElse(null);
@@ -205,7 +211,7 @@ public class PedidoServiceImpl implements PedidoService {
         if (preferenciaId != null) {
             vencerPreferencia(numero, preferenciaId);
         }
-        return pedidoMapper.toAdminResponse(guardado);
+        return pedidoMapper.toAdminResponse(guardado, linkDePagoVisible(guardado));
     }
 
     @Override
@@ -217,7 +223,7 @@ public class PedidoServiceImpl implements PedidoService {
         }
         pedido.setEstado(EstadoDePedido.ENTREGADO);
         pedido.setEntregadoEn(reloj.instant());
-        return pedidoMapper.toAdminResponse(pedido);
+        return pedidoMapper.toAdminResponse(pedido, linkDePagoVisible(pedido));
     }
 
     @Override

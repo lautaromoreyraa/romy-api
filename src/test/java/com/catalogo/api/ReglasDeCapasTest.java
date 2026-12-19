@@ -77,4 +77,9 @@ class ReglasDeCapasTest {
             .should().beFreeOfCycles()
             .because("un ciclo entre capas deja de tener un arriba y un abajo, y cualquier cambio arrastra a las dos")
             .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule elMapperNoDecideSiSePublicaElResultado = noClasses()
+            .that().resideInAPackage(BASE + ".mapper..")
+            .should().accessField(com.catalogo.api.enumeration.EstadoDeImportacion.class, "TERMINADA");
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,6 +22,7 @@ import com.catalogo.api.service.precio.DescargaDePlanillaService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +34,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
 @Import(FixtureDeMysql.class)
@@ -69,12 +72,17 @@ class SincronizacionDePreciosIntegrationTest {
     @MockitoSpyBean
     private DescargaDePlanillaService descarga;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate sql;
+
     private Category categoria;
     private String token;
     private String sufijo;
 
     @BeforeEach
     void setUp() throws Exception {
+        sql.update("UPDATE business_config SET margen_porcentaje=0");
+        sql.update("UPDATE proveedor SET url_de_planilla=? WHERE id=1", URL_DE_LA_PLANILLA);
         categoria = categoryRepository.save(Category.builder()
                 .name("Sincronización " + System.nanoTime())
                 .displayOrder(0)
@@ -166,6 +174,33 @@ class SincronizacionDePreciosIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         assertThat(precioDe(muzza)).isEqualByComparingTo("8000.00");
+    }
+
+    @Test
+    void laSincronizacionManualDescargaFueraDeLaTransaccion() throws Exception {
+        Product muzza = guardar("Muzzarella", "TX-" + sufijo, "8000.00");
+        AtomicBoolean activaSinProveedor = new AtomicBoolean(true);
+        AtomicBoolean activaConProveedor = new AtomicBoolean(true);
+        doAnswer(llamada -> {
+            activaSinProveedor.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return "codigo,precio\nTX-%s,9000\n".formatted(sufijo);
+        }).doAnswer(llamada -> {
+            activaConProveedor.set(TransactionSynchronizationManager.isActualTransactionActive());
+            return "codigo,precio\nTX-%s,9500\n".formatted(sufijo);
+        }).when(descarga).descargar(anyString());
+
+        mockMvc.perform(post("/api/admin/precios/sincronizar")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(activaSinProveedor.get()).isFalse();
+        assertThat(precioDe(muzza)).isEqualByComparingTo("9000.00");
+
+        mockMvc.perform(post("/api/admin/precios/sincronizar")
+                        .param("proveedorId", "1")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        assertThat(activaConProveedor.get()).isFalse();
+        assertThat(precioDe(muzza)).isEqualByComparingTo("9500.00");
     }
 
     private Product guardar(String nombre, String codigo, String precio) {

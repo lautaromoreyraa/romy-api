@@ -140,12 +140,21 @@ class ImportacionDeListaServiceImplTest {
         });
         try (var ejecutor = Executors.newVirtualThreadPerTaskExecutor()) {
             var servicio = servicio(ejecutor);
+            var escribioAntesDeInterrumpir = new java.util.concurrent.atomic.AtomicBoolean();
+            when(repositorio.save(any(ImportacionDeLista.class))).thenAnswer(llamada -> {
+                ImportacionDeLista fila = llamada.getArgument(0);
+                if (fila.getEstado() == EstadoDeImportacion.FALLIDA && !interrumpida.await(1, TimeUnit.SECONDS)) {
+                    escribioAntesDeInterrumpir.set(true);
+                }
+                return guardar(fila);
+            });
             try {
                 servicio.iniciar(1L, ARCHIVO);
                 assertThat(leyendo.await(5, TimeUnit.SECONDS)).isTrue();
                 reloj.avanzar(Duration.ofMinutes(11));
                 assertThat(servicio.ultima(1L).orElseThrow().estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
                 assertThat(interrumpida.await(2, TimeUnit.SECONDS)).as("interrupción al vencer").isTrue();
+                assertThat(escribioAntesDeInterrumpir.get()).as("escritura antes de interrumpir").isFalse();
             } finally {
                 liberar.countDown();
             }
@@ -418,5 +427,18 @@ class ImportacionDeListaServiceImplTest {
 
         assertThat(escucha).isNotNull();
         assertThat(escucha.value()).containsExactly(ApplicationReadyEvent.class);
+    }
+
+    @Test
+    void consultarElProgresoNoLeeTodoElHistorial() {
+        yaHabia(EstadoDeImportacion.TERMINADA);
+        yaHabia(EstadoDeImportacion.EN_PROCESO);
+        ImportacionDeListaServiceImpl servicio = servicioQueProcesaEnElActo();
+
+        assertThat(servicio.ultima(1L).orElseThrow().estado()).isEqualTo(EstadoDeImportacion.EN_PROCESO);
+        reloj.avanzar(Duration.ofMinutes(11));
+        assertThat(servicio.ultima(1L).orElseThrow().estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+
+        verify(repositorio, never()).findAll();
     }
 }
