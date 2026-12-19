@@ -7,6 +7,7 @@ import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.domain.ProductVariant;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
@@ -127,5 +128,26 @@ class ProductMapperImplTest {
 
         assertThat(pedido[pedido.length - 1].getName()).isEqualTo("sinStock");
         assertThat(pedido[pedido.length - 1].getType()).isEqualTo(Boolean.class);
+    }
+
+    @Test
+    void elPanelIdentificaAlProveedorPeroElContratoPublicoLoOmite() {
+        var proveedor = Proveedor.builder().id(8L).nombre("Norte").build();
+        var producto = Product.builder().category(PIZZAS).proveedor(proveedor).build();
+
+        var respuesta = mapper.toAdminResponse(producto);
+
+        assertThat(respuesta.proveedorId()).isEqualTo(8L);
+        assertThat(respuesta.proveedorNombre()).isEqualTo("Norte");
+        assertThat(Arrays.stream(ProductResponse.class.getRecordComponents()).map(RecordComponent::getName))
+                .doesNotContain("proveedor", "proveedorId", "proveedorNombre");
+    }
+
+    @Test
+    void elPanelDejaAmbosDatosNulosParaUnProductoManual() {
+        var respuesta = mapper.toAdminResponse(Product.builder().category(PIZZAS).build());
+
+        assertThat(respuesta.proveedorId()).isNull();
+        assertThat(respuesta.proveedorNombre()).isNull();
     }
 }

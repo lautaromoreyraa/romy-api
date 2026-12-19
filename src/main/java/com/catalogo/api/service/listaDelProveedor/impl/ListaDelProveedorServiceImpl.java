@@ -17,8 +17,8 @@ import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import com.catalogo.api.repository.ArticuloDeProveedorRepository;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
-import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.repository.ImportacionDeListaRepository;
+import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.foto.FotosDeProveedorService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import com.catalogo.api.util.FilaDeLista;
@@ -67,10 +67,11 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
 
     @Override
     @Transactional
-    public SubidaDeListaResponse subir(InputStream archivo, Long importacionId) {
+    public SubidaDeListaResponse subir(Long proveedorId, InputStream archivo, Long importacionId) {
         LecturaDeLista lectura = ListaDelProveedorUtil.leer(archivo);
         if (importacionId != null) {
             importacionRepository.buscarBloqueada(importacionId)
+                    .filter(importacion -> proveedorId.equals(importacion.getProveedor().getId()))
                     .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
                     .orElseThrow(ImportacionVencidaException::new);
         }
@@ -86,18 +87,18 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 continue;
             }
             validas.add(fila);
-            precios.put(fila.codigo(), precio);
+            precios.put(fila.codigo().toLowerCase(Locale.ROOT), precio);
         }
         if (validas.isEmpty()) {
             throw new ListaDelProveedorInvalidaException("La lista no tiene ningún artículo válido.");
         }
-        articuloRepository.reemplazarLista(validas);
+        articuloRepository.reemplazarLista(proveedorId, validas);
         int actualizados = 0;
         int sinCambios = 0;
         int fuera = 0;
-        for (Product producto : productRepository.findByCodeIsNotNull()) {
+        for (Product producto : productRepository.findByProveedorIdAndCodeIsNotNull(proveedorId)) {
             String codigo = producto.getCode().strip();
-            BigDecimal nuevo = precios.get(codigo);
+            BigDecimal nuevo = precios.get(codigo.toLowerCase(Locale.ROOT));
             if (nuevo == null) {
                 fuera++;
                 continue;
@@ -116,10 +117,11 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
 
     @Override
     @Transactional(readOnly = true)
-    public PaginaDeArticulosResponse buscar(String buscar, int pagina, int tamanio) {
+    public PaginaDeArticulosResponse buscar(Long proveedorId, String buscar, int pagina, int tamanio) {
         Page<ArticuloDeProveedor> encontrados = articuloRepository.findAll(
-                filtro(buscar), PageRequest.of(pagina, tamanio, Sort.by("descripcion", "codigo")));
-        Set<String> cargados = productRepository.findByCodeIn(
+                filtro(buscar).and((raiz, consulta, cb) -> cb.equal(raiz.get("proveedor").get("id"), proveedorId)),
+                PageRequest.of(pagina, tamanio, Sort.by("descripcion", "codigo")));
+        Set<String> cargados = productRepository.findByProveedorIdAndCodeIn(proveedorId,
                         encontrados.getContent().stream().map(ArticuloDeProveedor::getCodigo).toList())
                 .stream()
                 .map(producto -> producto.getCode().strip().toLowerCase(Locale.ROOT))
@@ -148,9 +150,9 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 .collect(Collectors.toCollection(LinkedHashSet::new))
                 .stream()
                 .toList();
-        Map<String, ArticuloDeProveedor> articulos = articuloRepository.findAllById(codigos).stream()
+        Map<String, ArticuloDeProveedor> articulos = articuloRepository.findByProveedorIdAndCodigoIn(request.proveedorId(), codigos).stream()
                 .collect(Collectors.toMap(ArticuloDeProveedor::getCodigo, Function.identity()));
-        Set<String> cargados = productRepository.findByCodeIn(codigos).stream()
+        Set<String> cargados = productRepository.findByProveedorIdAndCodeIn(request.proveedorId(), codigos).stream()
                 .map(producto -> producto.getCode().strip().toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
 
@@ -170,6 +172,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 continue;
             }
             nuevos.add(Product.builder()
+                    .proveedor(articulo.getProveedor())
                     .code(codigo)
                     .name(nombre(articulo))
                     .price(PrecioPublicoUtil.calcular(articulo.getPrecioConIva(), margen))
@@ -180,7 +183,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
         }
         productRepository.saveAll(nuevos);
         List<String> creados = nuevos.stream().map(Product::getCode).toList();
-        int fotos = creados.isEmpty() ? 0 : fotosDeProveedor.encolar(creados);
+        int fotos = creados.isEmpty() ? 0 : fotosDeProveedor.encolar(nuevos.getFirst().getProveedor(), creados);
         return new CargaDeArticulosResponse(nuevos.size(), yaCargados, noEstan, fotos);
     }
 
@@ -188,20 +191,22 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     @Transactional
     public void recalcularPrecios() {
         marcarPreciosActualizados();
-        List<Product> conCodigo = productRepository.findByCodeIsNotNull();
-        if (conCodigo.isEmpty()) {
-            return;
-        }
-        Map<String, BigDecimal> precios = new HashMap<>();
-        articuloRepository.findAllById(conCodigo.stream().map(producto -> producto.getCode().strip()).toList())
-                .forEach(articulo -> precios.put(articulo.getCodigo(), articulo.getPrecioConIva()));
         BigDecimal margen = margen();
-        for (Product producto : conCodigo) {
-            BigDecimal precioConIva = precios.get(producto.getCode().strip());
-            if (precioConIva != null) {
-                producto.setPrice(PrecioPublicoUtil.calcular(precioConIva, margen));
+        var porProveedor = productRepository.findByCodeIsNotNull().stream()
+                .filter(producto -> producto.getProveedor() != null)
+                .collect(Collectors.groupingBy(producto -> producto.getProveedor().getId()));
+        porProveedor.forEach((id, productos) -> {
+            List<String> codigos = productos.stream().map(producto -> producto.getCode().strip()).toList();
+            Map<String, BigDecimal> costos = articuloRepository.findByProveedorIdAndCodigoIn(id, codigos).stream()
+                    .collect(Collectors.toMap(articulo -> articulo.getCodigo().toLowerCase(Locale.ROOT),
+                            ArticuloDeProveedor::getPrecioConIva));
+            for (Product producto : productos) {
+                BigDecimal costo = costos.get(producto.getCode().strip().toLowerCase(Locale.ROOT));
+                if (costo != null) {
+                    producto.setPrice(PrecioPublicoUtil.calcular(costo, margen));
+                }
             }
-        }
+        });
     }
 
     private void marcarPreciosActualizados() {

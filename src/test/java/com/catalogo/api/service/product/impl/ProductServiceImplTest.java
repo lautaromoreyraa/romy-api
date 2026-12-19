@@ -18,6 +18,7 @@ import com.catalogo.api.dto.response.AdminProductVariantResponse;
 import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
@@ -25,6 +26,7 @@ import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.product.impl.ProductMapperImpl;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -54,6 +56,9 @@ class ProductServiceImplTest {
     @Mock
     private SincronizacionDePreciosService sincronizacionDePreciosService;
 
+    @Mock
+    private ProveedorRepository proveedores;
+
     private ProductServiceImpl productService;
 
     private static final Category PIZZAS = Category.builder().id(1L).name("Pizzas").displayOrder(0).active(true).build();
@@ -61,7 +66,26 @@ class ProductServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        productService = new ProductServiceImpl(productRepository, categoryRepository, new ProductMapperImpl(), sincronizacionDePreciosService);
+        productService = new ProductServiceImpl(productRepository, categoryRepository, new ProductMapperImpl(), sincronizacionDePreciosService, proveedores);
+    }
+
+    @Test
+    void asignaElProveedorElegidoAlCrearElProductoDelPanel() {
+        var proveedor = Proveedor.builder().id(4L).nombre("Norte").build();
+        var solicitud = new tools.jackson.databind.ObjectMapper().readValue("""
+                {"name":"Papel","code":"ABC","price":15,"categoryId":2,"active":true,"proveedorId":4}
+                """, ProductRequest.class);
+        when(proveedores.findById(4L)).thenReturn(Optional.of(proveedor));
+        when(categoryRepository.findById(2L)).thenReturn(Optional.of(LIBRERIA));
+        when(productRepository.save(any(Product.class))).thenAnswer(llamada -> llamada.getArgument(0));
+
+        var respuesta = productService.createProduct(solicitud);
+
+        var guardado = ArgumentCaptor.forClass(Product.class);
+        verify(productRepository).save(guardado.capture());
+        assertThat(guardado.getValue().getProveedor().getId()).isEqualTo(4L);
+        assertThat(respuesta.proveedorId()).isEqualTo(4L);
+        assertThat(respuesta.proveedorNombre()).isEqualTo("Norte");
     }
 
     @Test
@@ -405,7 +429,7 @@ class ProductServiceImplTest {
 
         productService.getProducts(null);
 
-        verify(sincronizacionDePreciosService, never()).sincronizar();
+        verify(sincronizacionDePreciosService, never()).sincronizar(any());
     }
 
     @Test
@@ -746,8 +770,8 @@ class ProductServiceImplTest {
     }
 
     private void codigosExistentes(Product... existentes) {
-        lenient().when(productRepository.findByCodeIgnoreCase(anyString())).thenAnswer(invocation -> {
-            String codigo = invocation.getArgument(0);
+        lenient().when(productRepository.findByProveedorIdAndCodeIgnoreCase(any(), anyString())).thenAnswer(invocation -> {
+            String codigo = invocation.getArgument(1);
             return Arrays.stream(existentes)
                     .filter(existente -> existente.getCode() != null && existente.getCode().equalsIgnoreCase(codigo.trim()))
                     .findFirst();

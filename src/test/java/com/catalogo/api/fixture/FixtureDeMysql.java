@@ -13,6 +13,7 @@ public class FixtureDeMysql {
     @ServiceConnection
     public MySQLContainer<?> mysql() {
         return new MySQLContainer<>(DockerImageName.parse("mysql:9"))
-                .withCommand("--default-time-zone=+00:00", "--character-set-server=utf8mb4");
+                .withCommand("--default-time-zone=+00:00", "--character-set-server=utf8mb4",
+                        "--log-bin-trust-function-creators=1");
     }
 }

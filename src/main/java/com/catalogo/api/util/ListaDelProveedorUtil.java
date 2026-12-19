@@ -104,11 +104,11 @@ public final class ListaDelProveedorUtil {
                 continue;
             }
             Optional<BigDecimal> precio = precio(celdaDePrecio);
-            boolean valida = codigo.matches("\\d{1," + LARGO_CODIGO + "}")
+            boolean valida = codigo.matches("[A-Za-z0-9._-]{1," + LARGO_CODIGO + "}")
                     && precio.isPresent()
                     && precio.get().signum() > 0
                     && precio.get().compareTo(PRECIO_MAXIMO) <= 0
-                    && vistos.add(codigo);
+                    && vistos.add(codigo.toLowerCase(Locale.ROOT));
             if (!valida) {
                 if (invalidas.size() < FILAS_INVALIDAS_INFORMADAS) {
                     invalidas.add(numero + 1);
