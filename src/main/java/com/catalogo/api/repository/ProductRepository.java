@@ -5,10 +5,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
@@ -32,13 +32,16 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByCodeIsNotNull();
 
-    List<Product> findByCodeIn(Collection<String> codes);
+    List<Product> findByProveedorIdAndCodeIn(Long proveedorId, Collection<String> codes);
 
-    Optional<Product> findByCodeIgnoreCase(String code);
+    List<Product> findByProveedorIdAndCodeIsNotNull(Long proveedorId);
+
+    Optional<Product> findByProveedorIdAndCodeIgnoreCase(@Param("proveedorId") Long proveedorId, @Param("code") String code);
 
     @Query("""
             SELECT DISTINCT p FROM Product p
             LEFT JOIN FETCH p.variants
+            LEFT JOIN FETCH p.proveedor
             ORDER BY p.displayOrder
             """)
     List<Product> findAllWithVariantsForAdmin();

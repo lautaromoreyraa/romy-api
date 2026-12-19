@@ -5,5 +5,5 @@ import java.util.List;
 
 public interface ArticuloDeProveedorLotesRepository {
 
-    void reemplazarLista(List<FilaDeLista> filas);
+    void reemplazarLista(Long proveedorId, List<FilaDeLista> filas);
 }

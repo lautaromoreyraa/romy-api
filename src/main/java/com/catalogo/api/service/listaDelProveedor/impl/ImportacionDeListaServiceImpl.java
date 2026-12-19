@@ -1,14 +1,17 @@
 package com.catalogo.api.service.listaDelProveedor.impl;
 
 import com.catalogo.api.domain.ImportacionDeLista;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.dto.response.ImportacionDeListaResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
 import com.catalogo.api.enumeration.EstadoDeImportacion;
 import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.ImportacionVencidaException;
-import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
+import com.catalogo.api.exception.ResourceNotFoundException;
+import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import com.catalogo.api.repository.ImportacionDeListaRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import java.io.ByteArrayInputStream;
@@ -17,8 +20,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,6 +41,7 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     private static final int LARGO_ERROR = 500;
 
     private final ImportacionDeListaRepository repositorio;
+    private final ProveedorRepository proveedores;
     private final ListaDelProveedorService lista;
     private final Executor ejecutor;
     private final Clock reloj;
@@ -49,8 +53,10 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
             ListaDelProveedorService lista,
             @Qualifier("ejecutorDeListas") Executor ejecutor,
             Clock reloj,
-            ImportacionDeListaMapper mapper) {
+            ImportacionDeListaMapper mapper,
+            ProveedorRepository proveedores) {
         this.repositorio = repositorio;
+        this.proveedores = proveedores;
         this.lista = lista;
         this.ejecutor = ejecutor;
         this.reloj = reloj;
@@ -58,7 +64,10 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     }
 
     @Override
-    public synchronized ImportacionDeListaResponse iniciar(byte[] archivo) {
+    public synchronized ImportacionDeListaResponse iniciar(Long proveedorId, byte[] archivo) {
+        if (!proveedores.existsById(proveedorId)) {
+            throw new ResourceNotFoundException("Proveedor inexistente: " + proveedorId);
+        }
         if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
             vencerLasColgadas();
             if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
@@ -66,6 +75,7 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
             }
         }
         ImportacionDeLista guardada = repositorio.save(ImportacionDeLista.builder()
+                .proveedor(Proveedor.builder().id(proveedorId).build())
                 .estado(EstadoDeImportacion.EN_PROCESO)
                 .iniciadaEn(reloj.instant())
                 .build());
@@ -73,7 +83,7 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         ejecutor.execute(() -> {
             hilos.put(id, Thread.currentThread());
             try {
-                procesar(id, archivo);
+                procesar(proveedorId, id, archivo);
             } finally {
                 hilos.remove(id);
             }
@@ -82,9 +92,9 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     }
 
     @Override
-    public Optional<ImportacionDeListaResponse> ultima() {
+    public Optional<ImportacionDeListaResponse> ultima(Long proveedorId) {
         vencerLasColgadas();
-        return repositorio.findFirstByOrderByIdDesc().map(mapper::aRespuesta);
+        return repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId).map(mapper::aRespuesta);
     }
 
     @Override
@@ -95,14 +105,14 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
                 .forEach(importacion -> fallar(importacion.getId(), INTERRUMPIDA));
     }
 
-    private void procesar(Long id, byte[] archivo) {
+    private void procesar(Long proveedorId, Long id, byte[] archivo) {
         vencerLasColgadas();
         if (repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).isEmpty()) {
             return;
         }
         SubidaDeListaResponse resultado;
         try {
-            resultado = lista.subir(new ByteArrayInputStream(archivo), id);
+            resultado = lista.subir(proveedorId, new ByteArrayInputStream(archivo), id);
         } catch (ImportacionVencidaException e) {
             return;
         } catch (ListaDelProveedorInvalidaException e) {

@@ -13,14 +13,14 @@ public class ArticuloDeProveedorLotesRepositoryImpl implements ArticuloDeProveed
     private final JdbcTemplate jdbcTemplate;
 
     @Override
-    public void reemplazarLista(List<FilaDeLista> filas) {
-        jdbcTemplate.update("DELETE FROM articulo_de_proveedor");
+    public void reemplazarLista(Long proveedorId, List<FilaDeLista> filas) {
+        jdbcTemplate.update("DELETE FROM articulo_de_proveedor WHERE proveedor_id = ?", proveedorId);
         for (int desde = 0; desde < filas.size(); desde += LOTE) {
             List<Object[]> lote = filas.subList(desde, Math.min(desde + LOTE, filas.size())).stream()
-                    .map(fila -> new Object[] {fila.codigo(), fila.descripcion(), fila.ean(), fila.precioConIva()})
+                    .map(fila -> new Object[] {proveedorId, fila.codigo(), fila.descripcion(), fila.ean(), fila.precioConIva()})
                     .toList();
             jdbcTemplate.batchUpdate(
-                    "INSERT INTO articulo_de_proveedor (codigo, descripcion, ean, precio_con_iva) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO articulo_de_proveedor (proveedor_id, codigo, descripcion, ean, precio_con_iva) VALUES (?, ?, ?, ?, ?)",
                     lote);
         }
     }

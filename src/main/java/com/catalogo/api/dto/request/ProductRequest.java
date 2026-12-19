@@ -18,7 +18,13 @@ public record ProductRequest(
         @NotNull Long categoryId,
         @NotNull Boolean active,
         @Valid List<ProductVariantRequest> variants,
+        Long proveedorId,
         Boolean sinStock) {
+
+    public ProductRequest(String code, String name, String description, String imageUrl, BigDecimal price,
+            Long categoryId, Boolean active, List<ProductVariantRequest> variants, Boolean sinStock) {
+        this(code, name, description, imageUrl, price, categoryId, active, variants, null, sinStock);
+    }
 
     public ProductRequest {
         if (variants == null) {

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
@@ -30,6 +31,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "app.admin.password-hash=$2a$10$1lBUFJewmbH3jPlhO7yFEuCRUTSGxf26k7CByJ4HqBvVA2GVdb/xu"
 })
 class FotosDeProveedorIntegrationTest {
+
+    @Autowired
+    private ProveedorRepository proveedores;
 
     private static final String FOTO = "https://res.cloudinary.com/romy/image/upload/romy/producto-1.jpg";
     private static final String FOTO_A_MANO = "https://res.cloudinary.com/romy/image/upload/a-mano.jpg";
@@ -60,6 +64,7 @@ class FotosDeProveedorIntegrationTest {
     private Product guardar(String codigo, String imagen) {
         return productRepository.save(Product.builder()
                 .category(categoria)
+                .proveedor(proveedores.findById(1L).orElseThrow())
                 .code(codigo)
                 .name("Bolígrafo")
                 .imageUrl(imagen)
@@ -134,7 +139,7 @@ class FotosDeProveedorIntegrationTest {
         });
         FotosDeProveedorServiceImpl fotos = new FotosDeProveedorServiceImpl(subida, productRepository, Runnable::run);
 
-        fotos.encolar(List.of(codigo));
+        fotos.encolar(proveedores.findById(1L).orElseThrow(), List.of(codigo));
 
         Map<String, Object> fila = fila(producto);
         assertThat(fila.get("image_url")).isEqualTo(FOTO);

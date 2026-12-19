@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record CargaDeArticulosRequest(
+        @NotNull Long proveedorId,
         @NotEmpty @Size(max = 500) List<@NotBlank @Size(max = 20) String> codigos,
         @NotNull Long categoryId) {
 }

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
@@ -44,6 +45,9 @@ import tools.jackson.databind.ObjectMapper;
 })
 @AutoConfigureMockMvc
 class SincronizacionDePreciosIntegrationTest {
+
+    @Autowired
+    private ProveedorRepository proveedores;
 
     static final String URL_DE_LA_PLANILLA = "https://127.0.0.1:1/planilla-secreta-xyz/pub?output=csv";
 
@@ -96,12 +100,12 @@ class SincronizacionDePreciosIntegrationTest {
         mockMvc.perform(post("/api/admin/precios/sincronizar")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.actualizados").value(1))
-                .andExpect(jsonPath("$.sinCambios").value(1))
-                .andExpect(jsonPath("$.codigosSinProducto.length()").value(1))
-                .andExpect(jsonPath("$.codigosSinProducto[0]").value("CAL-" + sufijo))
-                .andExpect(jsonPath("$.filasInvalidas.length()").value(1))
-                .andExpect(jsonPath("$.filasInvalidas[0]").value(5));
+                .andExpect(jsonPath("$[0].actualizados").value(1))
+                .andExpect(jsonPath("$[0].sinCambios").value(1))
+                .andExpect(jsonPath("$[0].codigosSinProducto.length()").value(1))
+                .andExpect(jsonPath("$[0].codigosSinProducto[0]").value("CAL-" + sufijo))
+                .andExpect(jsonPath("$[0].filasInvalidas.length()").value(1))
+                .andExpect(jsonPath("$[0].filasInvalidas[0]").value(5));
 
         assertThat(precioDe(muzza)).isEqualByComparingTo("8800.00");
         assertThat(precioDe(fugazza)).isEqualByComparingTo("8500.00");
@@ -167,6 +171,7 @@ class SincronizacionDePreciosIntegrationTest {
     private Product guardar(String nombre, String codigo, String precio) {
         Product producto = Product.builder()
                 .category(categoria)
+                .proveedor(proveedores.findById(1L).orElseThrow())
                 .code(codigo)
                 .name(nombre)
                 .price(new BigDecimal(precio))

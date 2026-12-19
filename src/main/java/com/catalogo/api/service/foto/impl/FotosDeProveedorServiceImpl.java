@@ -1,6 +1,7 @@
 package com.catalogo.api.service.foto.impl;
 
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.repository.ProductRepository;
 import com.catalogo.api.service.foto.FotosDeProveedorService;
 import com.catalogo.api.service.foto.SubidaACloudinaryService;
@@ -22,12 +23,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Service
 public class FotosDeProveedorServiceImpl implements FotosDeProveedorService {
 
-    private static final String FOTOS_DEL_PROVEEDOR = "https://efrenlopezonline.com.ar/Images/Productos/L/";
+    private record Foto(Long proveedorId, String codigo) {
+    }
 
     private final SubidaACloudinaryService subida;
     private final ProductRepository productRepository;
     private final Executor ejecutor;
-    private final Set<String> enCola = ConcurrentHashMap.newKeySet();
+    private final Set<Foto> enCola = ConcurrentHashMap.newKeySet();
 
     public FotosDeProveedorServiceImpl(
             SubidaACloudinaryService subida,
@@ -39,15 +41,17 @@ public class FotosDeProveedorServiceImpl implements FotosDeProveedorService {
     }
 
     @Override
-    public int encolar(Collection<String> codigos) {
-        if (!subida.configurada()) {
+    public int encolar(Proveedor proveedor, Collection<String> codigos) {
+        String base = proveedor.getUrlDeFotos();
+        if (base == null || base.isBlank() || !subida.configurada()) {
             return 0;
         }
-        List<String> nuevos = new ArrayList<>();
+        List<Foto> nuevos = new ArrayList<>();
         for (String codigo : new LinkedHashSet<>(codigos)) {
             String limpio = codigo == null ? "" : codigo.strip();
-            if (!limpio.isEmpty() && enCola.add(limpio)) {
-                nuevos.add(limpio);
+            Foto foto = new Foto(proveedor.getId(), limpio);
+            if (!limpio.isEmpty() && enCola.add(foto)) {
+                nuevos.add(foto);
             }
         }
         if (nuevos.isEmpty()) {
@@ -58,48 +62,49 @@ public class FotosDeProveedorServiceImpl implements FotosDeProveedorService {
                 @Override
                 public void afterCompletion(int estado) {
                     if (estado == STATUS_COMMITTED) {
-                        enviar(nuevos);
+                        enviar(base, nuevos);
                     } else {
                         nuevos.forEach(enCola::remove);
                     }
                 }
             });
         } else {
-            enviar(nuevos);
+            enviar(base, nuevos);
         }
         return nuevos.size();
     }
 
-    private void enviar(List<String> nuevos) {
-        for (String codigo : nuevos) {
+    private void enviar(String base, List<Foto> nuevos) {
+        for (Foto pendiente : nuevos) {
             ejecutor.execute(() -> {
                 try {
-                    procesar(codigo);
+                    procesar(base, pendiente);
                 } finally {
-                    enCola.remove(codigo);
+                    enCola.remove(pendiente);
                 }
             });
         }
     }
 
-    private void procesar(String codigo) {
-        Optional<Product> pendiente = sinFoto(codigo);
+    private void procesar(String base, Foto solicitud) {
+        Optional<Product> pendiente = sinFoto(solicitud);
         if (pendiente.isEmpty()) {
             return;
         }
         Long id = pendiente.get().getId();
         String foto;
         try {
-            foto = subida.subirDesdeUrl(FOTOS_DEL_PROVEEDOR + codigo + ".jpg", "producto-" + id);
+            String directorio = base.endsWith("/") ? base : base + "/";
+            foto = subida.subirDesdeUrl(directorio + solicitud.codigo() + ".jpg", "producto-" + id);
         } catch (RuntimeException e) {
-            log.warn("No se pudo traer la foto del proveedor para el código {}: {}", codigo, e.getMessage());
+            log.warn("No se pudo traer la foto del proveedor para el código {}: {}", solicitud.codigo(), e.getMessage());
             return;
         }
         productRepository.guardarImagenSiFalta(id, foto);
     }
 
-    private Optional<Product> sinFoto(String codigo) {
-        return productRepository.findByCodeIgnoreCase(codigo)
+    private Optional<Product> sinFoto(Foto solicitud) {
+        return productRepository.findByProveedorIdAndCodeIgnoreCase(solicitud.proveedorId(), solicitud.codigo())
                 .filter(producto -> producto.getImageUrl() == null || producto.getImageUrl().isBlank());
     }
 }

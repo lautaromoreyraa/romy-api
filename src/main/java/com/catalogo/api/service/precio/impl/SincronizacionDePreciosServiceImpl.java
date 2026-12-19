@@ -2,10 +2,14 @@ package com.catalogo.api.service.precio.impl;
 
 import com.catalogo.api.config.PropiedadesDePlanillaDePrecios;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.dto.response.SincronizacionDePreciosResponse;
 import com.catalogo.api.exception.PlanillaDePreciosException;
 import com.catalogo.api.exception.PlanillaNoConfiguradaException;
+import com.catalogo.api.exception.ProveedorSinPlanillaException;
+import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.precio.DescargaDePlanillaService;
 import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import com.catalogo.api.util.CsvUtil;
@@ -26,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Slf4j
 @Service
@@ -38,27 +43,69 @@ public class SincronizacionDePreciosServiceImpl implements SincronizacionDePreci
     private final DescargaDePlanillaService descargaDePlanillaService;
     private final PropiedadesDePlanillaDePrecios propiedades;
     private final Clock reloj;
+    private final ProveedorRepository proveedores;
+    private final TransactionOperations transacciones;
 
     private final AtomicBoolean enCurso = new AtomicBoolean(false);
     private volatile Instant ultimoIntento;
-
     private record Planilla(Map<String, BigDecimal> precios, Map<String, String> codigosOriginales, List<Integer> filasInvalidas) {
     }
 
     @Override
-    @Transactional
-    public SincronizacionDePreciosResponse sincronizar() {
-        if (!propiedades.configurada()) {
-            throw new PlanillaNoConfiguradaException();
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<SincronizacionDePreciosResponse> sincronizar(Long proveedorId) {
+        if (proveedorId != null) {
+            Proveedor proveedor = proveedores.findById(proveedorId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Proveedor inexistente: " + proveedorId));
+            String url = urlDePlanilla(proveedor).orElseThrow(ProveedorSinPlanillaException::new);
+            return List.of(sincronizar(proveedor, url));
         }
         ultimoIntento = reloj.instant();
+        List<SincronizacionDePreciosResponse> resultados = new ArrayList<>();
+        RuntimeException primerError = null;
+        boolean algunaSalioBien = false;
+        for (Proveedor proveedor : proveedores.findAllByOrderByNombreAsc()) {
+            Optional<String> url = urlDePlanilla(proveedor);
+            if (url.isEmpty()) {
+                continue;
+            }
+            try {
+                resultados.add(sincronizar(proveedor, url.get()));
+                algunaSalioBien = true;
+            } catch (RuntimeException e) {
+                log.warn("Falló la planilla del proveedor {}: {}", proveedor.getId(), e.getClass().getSimpleName());
+                primerError = primerError == null ? e : primerError;
+                resultados.add(new SincronizacionDePreciosResponse(proveedor.getId(), proveedor.getNombre(),
+                        0, 0, List.of(), List.of(), "No se pudo sincronizar la planilla"));
+            }
+        }
+        if (resultados.isEmpty()) {
+            throw new PlanillaNoConfiguradaException();
+        }
+        if (!algunaSalioBien) {
+            throw primerError;
+        }
+        return resultados;
+    }
 
-        Planilla planilla = interpretar(descargaDePlanillaService.descargar(propiedades.url()));
+    private Optional<String> urlDePlanilla(Proveedor proveedor) {
+        if (proveedor.getUrlDePlanilla() != null && !proveedor.getUrlDePlanilla().isBlank()) {
+            return Optional.of(proveedor.getUrlDePlanilla());
+        }
+        return proveedor.getId() == 1L && propiedades.configurada() ? Optional.of(propiedades.url()) : Optional.empty();
+    }
 
+    private SincronizacionDePreciosResponse sincronizar(Proveedor proveedor, String url) {
+        Planilla planilla = interpretar(descargaDePlanillaService.descargar(url));
+
+        return transacciones.execute(estado -> aplicar(proveedor, planilla));
+    }
+
+    private SincronizacionDePreciosResponse aplicar(Proveedor proveedor, Planilla planilla) {
         List<Product> cambiados = new ArrayList<>();
         int sinCambios = 0;
         Map<String, Boolean> codigosConProducto = new LinkedHashMap<>();
-        for (Product producto : productRepository.findByCodeIsNotNull()) {
+        for (Product producto : productRepository.findByProveedorIdAndCodeIsNotNull(proveedor.getId())) {
             String clave = clave(producto.getCode());
             BigDecimal precio = planilla.precios().get(clave);
             if (precio == null) {
@@ -82,13 +129,13 @@ public class SincronizacionDePreciosServiceImpl implements SincronizacionDePreci
                 .toList();
 
         return new SincronizacionDePreciosResponse(
-                cambiados.size(), sinCambios, codigosSinProducto, planilla.filasInvalidas());
+                proveedor.getId(), proveedor.getNombre(), cambiados.size(), sinCambios, codigosSinProducto, planilla.filasInvalidas());
     }
 
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void sincronizarSiVencio() {
-        if (!propiedades.configurada() || !vencio()) {
+        if (!vencio()) {
             return;
         }
         if (!enCurso.compareAndSet(false, true)) {
@@ -96,8 +143,10 @@ public class SincronizacionDePreciosServiceImpl implements SincronizacionDePreci
         }
         try {
             if (vencio()) {
-                sincronizar();
+                sincronizar(null);
             }
+        } catch (PlanillaNoConfiguradaException e) {
+            log.debug("Ningún proveedor tiene planilla de precios");
         } catch (RuntimeException e) {
             log.warn("No se pudieron actualizar los precios desde la planilla: {}", e.getMessage());
         } finally {

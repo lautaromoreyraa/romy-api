@@ -20,6 +20,7 @@ import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.ImportacionDeLista;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.enumeration.EstadoDeImportacion;
 import com.catalogo.api.fixture.FixtureDeMysql;
@@ -77,6 +78,9 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class ListaDelProveedorIntegrationTest {
 
+    @Autowired
+    private ProveedorRepository proveedores;
+
     private static final String RUTA = "/api/admin/lista-del-proveedor";
     private static final String ERROR_GENERICO = "No se pudo procesar la lista. Probá de nuevo.";
     private static final Duration ESPERA_MAXIMA = Duration.ofSeconds(20);
@@ -132,7 +136,7 @@ class ListaDelProveedorIntegrationTest {
                 .displayOrder(0)
                 .active(true)
                 .build());
-        when(fotosDeProveedor.encolar(any())).thenAnswer(invocation -> ((Collection<?>) invocation.getArgument(0)).size());
+        when(fotosDeProveedor.encolar(any(), any())).thenAnswer(invocation -> ((Collection<?>) invocation.getArgument(1)).size());
         token = obtenerToken();
     }
 
@@ -153,7 +157,7 @@ class ListaDelProveedorIntegrationTest {
         assertThat(carga.at("/resultado/filasInvalidas/0").asInt()).isEqualTo(fila);
         assertThat(precioDe(valido)).isEqualByComparingTo("99999999.00");
         assertThat(precioDe(invalido)).isEqualByComparingTo("200.00");
-        assertThat(articuloDeProveedorRepository.existsById("33755")).isFalse();
+        assertThat(articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "33755").isPresent()).isFalse();
     }
 
     @Test
@@ -173,7 +177,7 @@ class ListaDelProveedorIntegrationTest {
             }
             return org.mockito.Mockito.mockingDetails(productRepository).getMockCreationSettings()
                     .getDefaultAnswer().answer(llamada);
-        }).when(productRepository).findByCodeIsNotNull();
+        }).when(productRepository).findByProveedorIdAndCodeIsNotNull(1L);
 
         JsonNode carga = subir(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "LAPIZ", "7790000000011", "$ 200,00"));
@@ -223,7 +227,7 @@ class ListaDelProveedorIntegrationTest {
             return null;
         }).when(ejecutor).execute(any(Runnable.class));
 
-        var primera = importacionDeListaService.iniciar(ListaDelProveedorDePrueba.delProveedor()
+        var primera = importacionDeListaService.iniciar(1L, ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33755", "GOMA", "7790000000028", "$ 900,00")
                 .articulo("33754", "ANTERIOR", "7790000000011", "$ 300,00").bytes());
         boolean segundaTermino;
@@ -233,15 +237,15 @@ class ListaDelProveedorIntegrationTest {
             var colgada = importacionDeListaRepository.findById(primera.id()).orElseThrow();
             colgada.setIniciadaEn(Instant.now().minus(Duration.ofMinutes(11)));
             importacionDeListaRepository.saveAndFlush(colgada);
-            assertThat(importacionDeListaService.ultima().orElseThrow().estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
-            segunda = importacionDeListaService.iniciar(ListaDelProveedorDePrueba.delProveedor()
+            assertThat(importacionDeListaService.ultima(1L).orElseThrow().estado()).isEqualTo(EstadoDeImportacion.FALLIDA);
+            segunda = importacionDeListaService.iniciar(1L, ListaDelProveedorDePrueba.delProveedor()
                     .articulo("33754", "NUEVA", "7790000000011", "$ 200,00").bytes()).id();
             long limite = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-            while (System.nanoTime() < limite && importacionDeListaService.ultima().orElseThrow().estado()
+            while (System.nanoTime() < limite && importacionDeListaService.ultima(1L).orElseThrow().estado()
                     == EstadoDeImportacion.EN_PROCESO) {
                 Thread.sleep(50);
             }
-            segundaTermino = importacionDeListaService.ultima().orElseThrow().estado() == EstadoDeImportacion.TERMINADA;
+            segundaTermino = importacionDeListaService.ultima(1L).orElseThrow().estado() == EstadoDeImportacion.TERMINADA;
         } finally {
             liberar.countDown();
             assertThat(salio.await(20, TimeUnit.SECONDS)).isTrue();
@@ -252,7 +256,7 @@ class ListaDelProveedorIntegrationTest {
                 () -> assertThat(segundaTermino).as("segunda carga con la primera aún colgada").isTrue(),
                 () -> assertThat(precioDe(soloEnLaVencida)).isEqualByComparingTo("50.00"),
                 () -> assertThat(precioDe(producto)).isEqualByComparingTo("280.00"),
-                () -> assertThat(articuloDeProveedorRepository.findById("33754").orElseThrow().getDescripcion())
+                () -> assertThat(articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "33754").orElseThrow().getDescripcion())
                         .isEqualTo("NUEVA"));
     }
 
@@ -266,7 +270,7 @@ class ListaDelProveedorIntegrationTest {
                 .articulo("33754", "**BOLIGRAFO PARKER", "3501179316109", "$ 25.155,90")
                 .articulo(33755, "LAPIZ", "3501179316110", 10000.00)
                 .articulo("50000", "GOMA", "3501179316111", "$ 300,00")
-                .articulo("ABC", "CODIGO RARO", "3501179316112", "$ 300,00"));
+                .articulo("123456789012345678901", "CODIGO LARGO", "3501179316112", "$ 300,00"));
 
         assertThat(importacion.get("estado").asText()).isEqualTo("TERMINADA");
         assertThat(importacion.path("terminadaEn").isMissingNode() || importacion.path("terminadaEn").isNull()).isFalse();
@@ -322,7 +326,7 @@ class ListaDelProveedorIntegrationTest {
                 .articulo(33754, "**BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB", 3501179316109L, "$ 25.155,90"))
                 .get("estado").asText()).isEqualTo("TERMINADA");
 
-        ArticuloDeProveedor articulo = articuloDeProveedorRepository.findById("33754").orElseThrow();
+        ArticuloDeProveedor articulo = articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "33754").orElseThrow();
         assertThat(articulo.getDescripcion()).isEqualTo("BOLIGRAFO PARKER URBAN PERLA RB F.BLK GB");
         assertThat(articulo.getEan()).isEqualTo("3501179316109");
         assertThat(articulo.getPrecioConIva()).isEqualByComparingTo("25155.90");
@@ -341,7 +345,7 @@ class ListaDelProveedorIntegrationTest {
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
                 .containsExactlyInAnyOrder("10002", "10003");
-        ArticuloDeProveedor sigue = articuloDeProveedorRepository.findById("10002").orElseThrow();
+        ArticuloDeProveedor sigue = articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "10002").orElseThrow();
         assertThat(sigue.getDescripcion()).isEqualTo("SIGUE CON OTRO PRECIO");
         assertThat(sigue.getPrecioConIva()).isEqualByComparingTo("250.00");
     }
@@ -379,7 +383,7 @@ class ListaDelProveedorIntegrationTest {
         assertThat(articuloDeProveedorRepository.findAll())
                 .extracting(ArticuloDeProveedor::getCodigo)
                 .containsExactly("33754");
-        assertThat(articuloDeProveedorRepository.findById("33754").orElseThrow().getPrecioConIva())
+        assertThat(articuloDeProveedorRepository.findByProveedorIdAndCodigo(1L, "33754").orElseThrow().getPrecioConIva())
                 .isEqualByComparingTo("25155.90");
         assertThat(precioDe(boligrafo)).isEqualByComparingTo("35218.00");
     }
@@ -392,7 +396,7 @@ class ListaDelProveedorIntegrationTest {
         clearInvocations(fotosDeProveedor);
 
         JsonNode importacion = subir(ListaDelProveedorDePrueba.delProveedor()
-                .articulo("ABC", "CODIGO RARO", "1", "$ 100,00")
+                .articulo("123456789012345678901", "CODIGO LARGO", "1", "$ 100,00")
                 .articulo("33754", "SIN PRECIO", "2", "consultar"));
 
         assertThat(importacion.get("estado").asText()).isEqualTo("FALLIDA");
@@ -407,6 +411,7 @@ class ListaDelProveedorIntegrationTest {
     @Test
     void unArchivoQueNoEsUnExcelQuedaFallidoConElMensajeQueLoExplica() throws Exception {
         MvcResult respuesta = mockMvc.perform(multipart(RUTA)
+                .param("proveedorId", "1")
                         .file(new MockMultipartFile("archivo", "lista.csv", "text/csv",
                                 "Código,Precio c/ IVA\n33754,100\n".getBytes(StandardCharsets.UTF_8)))
                         .header("Authorization", "Bearer " + token))
@@ -436,7 +441,7 @@ class ListaDelProveedorIntegrationTest {
 
     @Test
     void sinNingunaImportacionLaUltimaDevuelve204() throws Exception {
-        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima")
+        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima").param("proveedorId", "1")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent())
                 .andReturn();
@@ -460,6 +465,7 @@ class ListaDelProveedorIntegrationTest {
     @Test
     void alArrancarUnaImportacionQueQuedoEnProcesoPasaAFallidaYLasDemasNoCambian() throws Exception {
         ImportacionDeLista terminada = new ImportacionDeLista();
+        terminada.setProveedor(proveedores.findById(1L).orElseThrow());
         terminada.setEstado(EstadoDeImportacion.TERMINADA);
         terminada.setIniciadaEn(Instant.parse("2026-11-30T10:00:00Z"));
         terminada.setTerminadaEn(Instant.parse("2026-11-30T10:01:00Z"));
@@ -598,7 +604,7 @@ class ListaDelProveedorIntegrationTest {
 
         assertThat(productRepository.count()).isEqualTo(antes + 2);
         Product creado = productRepository.findByIdWithVariants(
-                productRepository.findByCodeIgnoreCase("10001").orElseThrow().getId()).orElseThrow();
+                productRepository.findByProveedorIdAndCodeIgnoreCase(1L, "10001").orElseThrow().getId()).orElseThrow();
         assertThat(creado.getCode()).isEqualTo("10001");
         assertThat(creado.getName()).isEqualTo("Bolígrafo BIC Azul");
         assertThat(creado.getPrice()).isEqualByComparingTo("1400.00");
@@ -606,7 +612,7 @@ class ListaDelProveedorIntegrationTest {
         assertThat(creado.isActive()).isTrue();
         assertThat(creado.getDescription()).isNull();
         assertThat(creado.getVariants()).isEmpty();
-        assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().getName())
+        assertThat(productRepository.findByProveedorIdAndCodeIgnoreCase(1L, "10003").orElseThrow().getName())
                 .isEqualTo("Cuaderno Éxito Azul");
 
         Product noTocado = productRepository.findById(yaEstaba.getId()).orElseThrow();
@@ -633,8 +639,8 @@ class ListaDelProveedorIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.creados").value(2));
 
-        assertThat(productRepository.findByCodeIgnoreCase("10001").orElseThrow().isSinStock()).isFalse();
-        assertThat(productRepository.findByCodeIgnoreCase("10003").orElseThrow().isSinStock()).isFalse();
+        assertThat(productRepository.findByProveedorIdAndCodeIgnoreCase(1L, "10001").orElseThrow().isSinStock()).isFalse();
+        assertThat(productRepository.findByProveedorIdAndCodeIgnoreCase(1L, "10003").orElseThrow().isSinStock()).isFalse();
     }
 
     @Test
@@ -761,6 +767,7 @@ class ListaDelProveedorIntegrationTest {
 
     private ResultActions enviar(byte[] contenido) throws Exception {
         return mockMvc.perform(multipart(RUTA)
+                .param("proveedorId", "1")
                 .file(new MockMultipartFile("archivo", "lista.xlsx",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contenido))
                 .header("Authorization", "Bearer " + token));
@@ -787,7 +794,7 @@ class ListaDelProveedorIntegrationTest {
     }
 
     private JsonNode ultima() throws Exception {
-        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima")
+        MvcResult resultado = mockMvc.perform(get(RUTA + "/importaciones/ultima").param("proveedorId", "1")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -796,13 +803,14 @@ class ListaDelProveedorIntegrationTest {
 
     private ImportacionDeLista enProceso(Instant iniciadaEn) {
         ImportacionDeLista importacion = new ImportacionDeLista();
+        importacion.setProveedor(proveedores.findById(1L).orElseThrow());
         importacion.setEstado(EstadoDeImportacion.EN_PROCESO);
         importacion.setIniciadaEn(iniciadaEn);
         return importacionDeListaRepository.save(importacion);
     }
 
     private JsonNode buscar(String texto, int pagina, int tamanio) throws Exception {
-        MvcResult resultado = mockMvc.perform(get(RUTA)
+        MvcResult resultado = mockMvc.perform(get(RUTA).param("proveedorId", "1")
                         .header("Authorization", "Bearer " + token)
                         .param("buscar", texto)
                         .param("pagina", String.valueOf(pagina))
@@ -813,14 +821,14 @@ class ListaDelProveedorIntegrationTest {
     }
 
     private ResultActions cargar(List<String> codigos, Long categoryId) throws Exception {
-        String cuerpo = objectMapper.writeValueAsString(new CuerpoDeCarga(codigos, categoryId));
+        String cuerpo = objectMapper.writeValueAsString(new CuerpoDeCarga(1L, codigos, categoryId));
         return mockMvc.perform(post(RUTA + "/cargar")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(cuerpo));
     }
 
-    private record CuerpoDeCarga(List<String> codigos, Long categoryId) {
+    private record CuerpoDeCarga(Long proveedorId, List<String> codigos, Long categoryId) {
     }
 
     private static List<String> codigos(JsonNode pagina) {
@@ -838,7 +846,7 @@ class ListaDelProveedorIntegrationTest {
     @SuppressWarnings("unchecked")
     private List<String> codigosEncolados() {
         ArgumentCaptor<Collection<String>> encolados = ArgumentCaptor.forClass(Collection.class);
-        verify(fotosDeProveedor, atLeast(0)).encolar(encolados.capture());
+        verify(fotosDeProveedor, atLeast(0)).encolar(any(), encolados.capture());
         return encolados.getAllValues().stream().flatMap(Collection::stream).toList();
     }
 
@@ -860,6 +868,7 @@ class ListaDelProveedorIntegrationTest {
     private Product guardar(String nombre, String codigo, String precio, String imagen) {
         Product producto = Product.builder()
                 .category(categoria)
+                .proveedor(proveedores.findById(1L).orElseThrow())
                 .code(codigo)
                 .name(nombre)
                 .imageUrl(imagen)

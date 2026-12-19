@@ -1,18 +1,20 @@
 package com.catalogo.api.service.product.impl;
 
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.dto.request.ProductRequest;
 import com.catalogo.api.dto.request.ProductVariantRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.domain.Category;
-import com.catalogo.api.domain.Product;
-import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.product.ProductMapper;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import com.catalogo.api.service.product.ProductService;
 import java.util.List;
@@ -28,10 +30,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProductServiceImpl implements ProductService {
 
+    private static final long PROVEEDOR_PRINCIPAL = 1L;
+
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
     private final SincronizacionDePreciosService sincronizacionDePreciosService;
+    private final ProveedorRepository proveedores;
 
     @Override
     @Transactional(readOnly = true)
@@ -64,12 +69,14 @@ public class ProductServiceImpl implements ProductService {
     @Transactional
     public AdminProductResponse createProduct(ProductRequest request) {
         String code = normalizarCodigo(request.code());
-        exigirCodigoLibre(code, null);
+        Proveedor proveedor = resolverProveedor(request.proveedorId(), code);
+        exigirCodigoLibre(request.proveedorId(), code, null);
         Category category = requireCategory(request.categoryId());
 
         int nextOrder = productRepository.findMaxDisplayOrderByCategoryId(category.getId()) + 1;
 
         Product product = Product.builder()
+                .proveedor(proveedor)
                 .code(code)
                 .category(category)
                 .name(request.name())
@@ -93,9 +100,11 @@ public class ProductServiceImpl implements ProductService {
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
         String code = normalizarCodigo(request.code());
-        exigirCodigoLibre(code, product.getId());
+        Proveedor proveedor = resolverProveedor(request.proveedorId(), code);
+        exigirCodigoLibre(request.proveedorId(), code, product.getId());
         Category category = requireCategory(request.categoryId());
 
+        product.setProveedor(proveedor);
         product.setCode(code);
         product.setCategory(category);
         product.setName(request.name());
@@ -140,11 +149,21 @@ public class ProductServiceImpl implements ProductService {
         return code.strip();
     }
 
-    private void exigirCodigoLibre(String code, Long productoActual) {
+    private Proveedor resolverProveedor(Long id, String code) {
+        if (id == null) {
+            return code == null ? null : proveedores.getReferenceById(PROVEEDOR_PRINCIPAL);
+        }
+        return proveedores.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Proveedor inexistente: " + id));
+    }
+
+    private void exigirCodigoLibre(Long proveedorId, String code, Long productoActual) {
         if (code == null) {
             return;
         }
-        productRepository.findByCodeIgnoreCase(code)
+        var existente = productRepository.findByProveedorIdAndCodeIgnoreCase(
+                proveedorId == null ? PROVEEDOR_PRINCIPAL : proveedorId, code);
+        existente
                 .filter(otro -> !otro.getId().equals(productoActual))
                 .ifPresent(otro -> {
                     throw new ConflictException("El código " + code + " ya lo tiene otro producto");

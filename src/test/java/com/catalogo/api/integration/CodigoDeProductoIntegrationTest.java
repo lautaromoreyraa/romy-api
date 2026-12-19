@@ -14,6 +14,7 @@ import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -61,6 +62,9 @@ class CodigoDeProductoIntegrationTest {
     private ProductRepository productRepository;
 
     @Autowired
+    private ProveedorRepository proveedorRepository;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -105,14 +109,17 @@ class CodigoDeProductoIntegrationTest {
     }
 
     @Test
-    void laColumnaCodeTieneUnIndiceUnico() {
+    void elCodigoEsUnicoDentroDeCadaProveedor() {
         Integer indicesUnicos = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.STATISTICS s
                 WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME = 'product' AND s.NON_UNIQUE = 0
                   AND s.COLUMN_NAME = 'code'
+                  AND EXISTS (SELECT 1 FROM information_schema.STATISTICS o
+                       WHERE o.TABLE_SCHEMA = s.TABLE_SCHEMA AND o.TABLE_NAME = s.TABLE_NAME
+                         AND o.INDEX_NAME = s.INDEX_NAME AND o.COLUMN_NAME = 'proveedor_id')
                   AND (SELECT COUNT(*) FROM information_schema.STATISTICS o
                        WHERE o.TABLE_SCHEMA = s.TABLE_SCHEMA AND o.TABLE_NAME = s.TABLE_NAME
-                         AND o.INDEX_NAME = s.INDEX_NAME) = 1
+                         AND o.INDEX_NAME = s.INDEX_NAME) = 2
                 """, Integer.class);
 
         assertThat(indicesUnicos).isGreaterThanOrEqualTo(1);
@@ -160,7 +167,7 @@ class CodigoDeProductoIntegrationTest {
     }
 
     @Test
-    void laBaseRechazaDosProductosConElMismoCodigo() {
+    void laBaseRechazaDosProductosConElMismoCodigoEnElMismoProveedor() {
         String repetido = "UNI-" + System.nanoTime();
         productRepository.saveAndFlush(producto("Muzzarella", repetido));
 
@@ -314,6 +321,7 @@ class CodigoDeProductoIntegrationTest {
         return Product.builder()
                 .category(categoryRepository.findById(categoryId).orElseThrow())
                 .code(codigo)
+                .proveedor(proveedorRepository.findById(1L).orElseThrow())
                 .name(nombre)
                 .price(new BigDecimal("8000.00"))
                 .active(true)

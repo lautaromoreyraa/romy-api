@@ -8,9 +8,9 @@ import java.io.InputStream;
 
 public interface ListaDelProveedorService {
 
-    SubidaDeListaResponse subir(InputStream archivo, Long importacionId);
+    SubidaDeListaResponse subir(Long proveedorId, InputStream archivo, Long importacionId);
 
-    PaginaDeArticulosResponse buscar(String buscar, int pagina, int tamanio);
+    PaginaDeArticulosResponse buscar(Long proveedorId, String buscar, int pagina, int tamanio);
 
     CargaDeArticulosResponse cargar(CargaDeArticulosRequest request);
 

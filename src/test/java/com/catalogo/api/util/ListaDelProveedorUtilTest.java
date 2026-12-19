@@ -185,15 +185,25 @@ class ListaDelProveedorUtilTest {
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00")
                 .filaSinCeldas()
                 .filaConCeldasVacias()
-                .articulo("ABC", "CODIGO RARO", "3501179316110", "$ 100,00"));
+                .articulo("123456789012345678901", "CODIGO LARGO", "3501179316110", "$ 100,00"));
 
         assertThat(lectura.filasInvalidas()).containsExactly(11);
         assertThat(lectura.filas()).extracting(FilaDeLista::codigo).containsExactly("33754");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ABC-1", "33754A", "x"})
-    void unCodigoQueNoEsNumericoHaceInvalidaLaFila(String codigo) {
+    @EnumSource(Formato.class)
+    void conservaElCodigoAbcDelProveedor(Formato formato) {
+        LecturaDeLista lectura = leer(ListaDelProveedorDePrueba.delProveedor(formato)
+                .articulo("ABC", "PAPEL", "1", "$ 200,00"));
+
+        assertThat(unica(lectura).codigo()).isEqualTo("ABC");
+        assertThat(lectura.filasInvalidas()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../1", "A/B", "A B"})
+    void unCodigoConSeparadoresDeRutaOEspaciosHaceInvalidaLaFila(String codigo) {
         LecturaDeLista lectura = leer(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00")
                 .articulo(codigo, "OTRO", "3501179316110", "$ 100,00"));
@@ -280,7 +290,7 @@ class ListaDelProveedorUtilTest {
     @Test
     void fallaSiNoQuedaNingunaFilaValida() {
         ListaDelProveedorDePrueba lista = ListaDelProveedorDePrueba.delProveedor()
-                .articulo("ABC", "CODIGO RARO", "1", "$ 100,00")
+                .articulo("123456789012345678901", "CODIGO LARGO", "1", "$ 100,00")
                 .articulo("33754", "SIN PRECIO", "2", "consultar");
 
         assertThatThrownBy(() -> leer(lista))

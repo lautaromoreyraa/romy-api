@@ -1,11 +1,11 @@
 package com.catalogo.api.mapper.product.impl;
 
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.AdminProductVariantResponse;
 import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.dto.response.ProductVariantResponse;
-import com.catalogo.api.domain.Product;
-import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.mapper.product.ProductMapper;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -48,6 +48,8 @@ public class ProductMapperImpl implements ProductMapper {
                 product.isActive(),
                 product.getDisplayOrder(),
                 variants,
+                product.getProveedor() == null ? null : product.getProveedor().getId(),
+                product.getProveedor() == null ? null : product.getProveedor().getNombre(),
                 product.isSinStock());
     }
 }
