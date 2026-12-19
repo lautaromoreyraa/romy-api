@@ -215,7 +215,7 @@ class PedidoIntegrationTest {
         assertThat(detalle.get("latitud").decimalValue()).isEqualByComparingTo("-27.451346");
         assertThat(detalle.get("longitud").decimalValue()).isEqualByComparingTo("-58.9867");
 
-        String publico = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+        String publico = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.latitud").doesNotExist())
                 .andExpect(jsonPath("$.longitud").doesNotExist())
@@ -293,7 +293,7 @@ class PedidoIntegrationTest {
     void laPaginaPublicaDelPedidoNoMuestraDatosDelCliente() throws Exception {
         JsonNode creado = crearPedido("ENVIO", "Av. Sarmiento 1234", 1);
 
-        String cuerpo = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+        String cuerpo = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estado").value("NUEVO"))
                 .andExpect(jsonPath("$.linkDePago").doesNotExist())
@@ -438,12 +438,12 @@ class PedidoIntegrationTest {
                 .andExpect(jsonPath("$.total").value(7000))
                 .andExpect(jsonPath("$.linkDePago").value("https://mp.test/pagar/pref-1"));
 
-        mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+        mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asString()))
                 .andExpect(jsonPath("$.linkDePago").value("https://mp.test/pagar/pref-1"));
 
         String pagoId = String.valueOf(System.nanoTime());
         when(mercadoPago.consultarPago(pagoId)).thenReturn(Optional.of(new PagoConsultado(
-                pagoId, "approved", "ARS", new BigDecimal("7000"), creado.get("idPublico").asText())));
+                pagoId, "approved", "ARS", new BigDecimal("7000"), creado.get("idPublico").asString())));
         avisar(pagoId).andExpect(status().isOk());
         avisar(pagoId).andExpect(status().isOk());
 
@@ -623,7 +623,7 @@ class PedidoIntegrationTest {
     void laPaginaPublicaDelPedidoNoMuestraElCodigoDelProveedorYElPanelSi() throws Exception {
         JsonNode creado = crearPedido("RETIRO", null, 1);
 
-        String publico = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+        String publico = mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lineas[0].nombre").exists())
                 .andExpect(jsonPath("$.lineas[0].codigo").doesNotExist())
@@ -641,7 +641,7 @@ class PedidoIntegrationTest {
         JsonNode creado = crearPedido("RETIRO", null, 1);
         long linea = lineaDe(creado.get("numero").asLong());
 
-        mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asText()))
+        mockMvc.perform(get("/api/pedidos/" + creado.get("idPublico").asString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lineas[0].id").value(linea))
                 .andExpect(jsonPath("$.lineas[0].productoId").value(cuaderno.getId()));
@@ -656,7 +656,7 @@ class PedidoIntegrationTest {
 
         assertThat(listado).hasSize(200);
         assertThat(listado.getFirst().get("numero").asLong()).isEqualTo(nuevo);
-        assertThat(listado.getFirst().get("estado").asText()).isEqualTo("NUEVO");
+        assertThat(listado.getFirst().get("estado").asString()).isEqualTo("NUEVO");
     }
 
     @Test
@@ -666,7 +666,7 @@ class PedidoIntegrationTest {
         List<JsonNode> listado = listarEnElPanel("?estado=VENCIDO");
 
         assertThat(listado).hasSize(200);
-        assertThat(listado).allSatisfy(pedido -> assertThat(pedido.get("estado").asText()).isEqualTo("VENCIDO"));
+        assertThat(listado).allSatisfy(pedido -> assertThat(pedido.get("estado").asString()).isEqualTo("VENCIDO"));
         List<Long> numeros = listado.stream().map(pedido -> pedido.get("numero").asLong()).toList();
         assertThat(numeros).containsAll(vencidos.subList(5, 205));
         assertThat(numeros).doesNotContainAnyElementsOf(vencidos.subList(0, 5));
@@ -693,9 +693,9 @@ class PedidoIntegrationTest {
         List<JsonNode> nuevos = listarEnElPanel("?estado=NUEVO");
         List<JsonNode> todos = listarEnElPanel("");
 
-        assertThat(rechazados).allSatisfy(pedido -> assertThat(pedido.get("estado").asText()).isEqualTo("RECHAZADO"));
+        assertThat(rechazados).allSatisfy(pedido -> assertThat(pedido.get("estado").asString()).isEqualTo("RECHAZADO"));
         assertThat(rechazados).extracting(pedido -> pedido.get("numero").asLong()).contains(rechazado).doesNotContain(nuevo);
-        assertThat(nuevos).allSatisfy(pedido -> assertThat(pedido.get("estado").asText()).isEqualTo("NUEVO"));
+        assertThat(nuevos).allSatisfy(pedido -> assertThat(pedido.get("estado").asString()).isEqualTo("NUEVO"));
         assertThat(nuevos).extracting(pedido -> pedido.get("numero").asLong()).contains(nuevo).doesNotContain(rechazado);
         assertThat(todos).extracting(pedido -> pedido.get("numero").asLong()).contains(nuevo, rechazado);
     }
@@ -713,7 +713,7 @@ class PedidoIntegrationTest {
 
             assertThat(listado).hasSize(200);
             assertThat(listado.getFirst().get("numero").asLong()).isEqualTo(pagado);
-            assertThat(listado.getFirst().get("estado").asText()).isEqualTo("PAGADO");
+            assertThat(listado.getFirst().get("estado").asString()).isEqualTo("PAGADO");
         } finally {
             pedidoRepository.deleteAllById(creados);
         }
@@ -740,7 +740,7 @@ class PedidoIntegrationTest {
                     assertThat(numeros.indexOf(pagado)).isLessThan(numeros.indexOf(entregado));
                 }
             }
-            List<String> estados = listado.stream().map(pedido -> pedido.get("estado").asText()).toList();
+            List<String> estados = listado.stream().map(pedido -> pedido.get("estado").asString()).toList();
             int primeroQueNoEspera = estados.size();
             for (int i = 0; i < estados.size(); i++) {
                 if (!estados.get(i).equals("NUEVO") && !estados.get(i).equals("PAGADO")) {
@@ -948,6 +948,6 @@ class PedidoIntegrationTest {
                                 {"username":"admin","password":"test-password-123","turnstileToken":"turnstile-token"}"""))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }
