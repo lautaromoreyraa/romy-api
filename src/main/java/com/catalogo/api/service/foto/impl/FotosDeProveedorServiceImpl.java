@@ -100,11 +100,18 @@ public class FotosDeProveedorServiceImpl implements FotosDeProveedorService {
             log.warn("No se pudo traer la foto del proveedor para el código {}: {}", solicitud.codigo(), e.getMessage());
             return;
         }
+        if (sinFoto(solicitud).filter(actual -> actual.getId().equals(id)).isEmpty()) {
+            return;
+        }
         productRepository.guardarImagenSiFalta(id, foto);
     }
 
     private Optional<Product> sinFoto(Foto solicitud) {
         return productRepository.findByProveedorIdAndCodeIgnoreCase(solicitud.proveedorId(), solicitud.codigo())
+                .filter(producto -> producto.getProveedor() != null
+                        && solicitud.proveedorId().equals(producto.getProveedor().getId()))
+                .filter(producto -> producto.getCode() != null
+                        && producto.getCode().strip().equalsIgnoreCase(solicitud.codigo()))
                 .filter(producto -> producto.getImageUrl() == null || producto.getImageUrl().isBlank());
     }
 }

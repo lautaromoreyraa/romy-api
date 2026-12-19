@@ -8,5 +8,9 @@ public interface BusinessConfigMapper {
 
     BusinessConfigResponse toResponse(BusinessConfig config);
 
+    BusinessConfigResponse toResponse(BusinessConfig config, String currency);
+
     AdminBusinessConfigResponse toAdminResponse(BusinessConfig config);
+
+    AdminBusinessConfigResponse toAdminResponse(BusinessConfig config, String currency);
 }

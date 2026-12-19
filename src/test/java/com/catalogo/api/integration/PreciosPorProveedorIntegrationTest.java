@@ -82,7 +82,7 @@ class PreciosPorProveedorIntegrationTest {
         sql.update("DELETE FROM business_config");
         sql.update("INSERT INTO business_config (name,whatsapp_number,currency,margen_porcentaje) VALUES ('Romy','123','ARS',40)");
         sql.update("DELETE FROM proveedor WHERE id<>1");
-        sql.update("UPDATE proveedor SET url_de_planilla=NULL WHERE id=1");
+        sql.update("UPDATE proveedor SET url_de_planilla=? WHERE id=1", PRINCIPAL);
     }
 
     @ParameterizedTest
@@ -123,7 +123,7 @@ class PreciosPorProveedorIntegrationTest {
             }
         }
         precio(a, "50");
-        precio(b, "380");
+        precio(b, "532");
     }
 
     @Test
@@ -132,7 +132,7 @@ class PreciosPorProveedorIntegrationTest {
         long a = producto(1, "ABC");
         long b = producto(otro, "ABC");
         when(descarga.descargar(PRINCIPAL)).thenThrow(new PlanillaDePreciosException("Descarga fallida"));
-        when(descarga.descargar(CSV)).thenThrow(new PlanillaDePreciosException("Descarga fallida"));
+        when(descarga.descargar(CSV)).thenThrow(new org.springframework.dao.DataIntegrityViolationException("Falló la escritura"));
 
         var respuesta = panel(post(SINCRONIZAR)).andExpect(status().isBadGateway());
         assertThat(respuesta.andReturn().getResponse().getContentAsString()).doesNotContain(PRINCIPAL, CSV);
@@ -168,17 +168,17 @@ class PreciosPorProveedorIntegrationTest {
     }
 
     @Test
-    void alCrearYEditarSinProveedorSoloAsignaElPrincipalSiHayCodigo() throws Exception {
+    void alCrearYEditarSinProveedorAsignaElPrincipalConOSinCodigo() throws Exception {
         var manual = Map.of("categoryId", categoria, "name", "Manual", "price", 50, "active", true);
         var conCodigo = new java.util.HashMap<String, Object>(manual);
         conCodigo.put("code", "ABC");
         long a = leer(enviar(post(PRODUCTOS), conCodigo).andExpect(status().isCreated())).get("id").asLong();
         long b = leer(enviar(post(PRODUCTOS), manual).andExpect(status().isCreated())).get("id").asLong();
         assertThat(proveedor(a)).isEqualTo(1L);
-        assertThat(proveedor(b)).isNull();
+        assertThat(proveedor(b)).isOne();
 
         enviar(put(PRODUCTOS + "/" + a), manual).andExpect(status().isOk());
-        assertThat(proveedor(a)).isNull();
+        assertThat(proveedor(a)).isOne();
         enviar(put(PRODUCTOS + "/" + b), conCodigo).andExpect(status().isOk());
         assertThat(proveedor(b)).isEqualTo(1L);
     }

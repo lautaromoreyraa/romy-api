@@ -22,16 +22,28 @@ class ProductMapperImplTest {
     private static final Category PIZZAS = Category.builder().id(1L).name("Pizzas").displayOrder(0).active(true).build();
 
     @Test
+    void laEdicionDelPanelEnviaLaVersionDelProducto() {
+        assertThat(Arrays.stream(ProductRequest.class.getRecordComponents()).map(RecordComponent::getName))
+                .contains("version");
+    }
+
+    @Test
+    void elPanelRecibeLaVersionElCostoYLaMarcaDePrecioManual() {
+        assertThat(Arrays.stream(AdminProductResponse.class.getRecordComponents()).map(RecordComponent::getName))
+                .contains("version", "costo", "precioEditadoAMano");
+    }
+
+    @Test
     void laRespuestaPublicaMapeaLasVariantesQueEntregaElServicio() {
         Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).displayOrder(0).build();
         product.setVariants(List.of(
                 ProductVariant.builder().id(100L).product(product).name("Extra queso").price(new BigDecimal("800.00")).active(true).build(),
                 ProductVariant.builder().id(101L).product(product).name("Discontinuada").price(new BigDecimal("400.00")).active(false).build()));
 
-        ProductResponse response = mapper.toResponse(product);
+        ProductResponse response = mapper.toResponse(product, List.of(product.getVariants().getFirst()));
 
         assertThat(response.price()).isEqualByComparingTo("8000.00");
-        assertThat(response.variants()).extracting(v -> v.name()).containsExactly("Extra queso", "Discontinuada");
+        assertThat(response.variants()).extracting(v -> v.name()).containsExactly("Extra queso");
         assertThat(product.getVariants()).hasSize(2);
     }
 
@@ -86,7 +98,7 @@ class ProductMapperImplTest {
     void toResponseExponeQueElProductoEstaSinStock() {
         Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(true).displayOrder(0).build();
 
-        assertThat(mapper.toResponse(product).sinStock()).isTrue();
+        assertThat(mapper.toResponse(product, List.of()).sinStock()).isTrue();
     }
 
     @Test
@@ -100,7 +112,7 @@ class ProductMapperImplTest {
     void unProductoConStockSeExponeConSinStockFalseEnLasDosRespuestas() {
         Product product = Product.builder().id(10L).category(PIZZAS).name("Muzzarella").price(new BigDecimal("8000.00")).active(true).sinStock(false).displayOrder(0).build();
 
-        assertThat(mapper.toResponse(product).sinStock()).isFalse();
+        assertThat(mapper.toResponse(product, List.of()).sinStock()).isFalse();
         assertThat(mapper.toAdminResponse(product).sinStock()).isFalse();
     }
 
@@ -149,5 +161,11 @@ class ProductMapperImplTest {
 
         assertThat(respuesta.proveedorId()).isNull();
         assertThat(respuesta.proveedorNombre()).isNull();
+    }
+
+    @Test
+    void noPermiteMapearUnProductoPublicoSinIndicarLasVariantesVisibles() {
+        assertThat(com.catalogo.api.mapper.product.ProductMapper.class.getMethods())
+                .noneMatch(m -> m.getName().equals("toResponse") && m.getParameterCount() == 1);
     }
 }

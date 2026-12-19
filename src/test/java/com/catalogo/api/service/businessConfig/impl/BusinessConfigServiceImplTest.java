@@ -65,6 +65,21 @@ class BusinessConfigServiceImplTest {
     }
 
     @Test
+    void actualizarSoloHorariosConservaLosDatosDeContactoYElLogo() {
+        var negocio = configConMargen("40");
+        when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(negocio));
+        var cambio = new BusinessConfigUpdateRequest(null, null, null, null, null, null, "Lunes");
+
+        var respuesta = businessConfigService.updateConfig(cambio);
+
+        assertThat(respuesta.horarios()).isEqualTo("Lunes");
+        assertThat(respuesta.logoUrl()).isEqualTo("https://res.cloudinary.com/demo/tano-logo.png");
+        assertThat(respuesta.name()).isEqualTo("Tano");
+        assertThat(respuesta.whatsappNumber()).isEqualTo("5493624123456");
+        assertThat(respuesta.direccion()).isEqualTo(DIRECCION);
+    }
+
+    @Test
     void getConfig_returnsMappedResponse_whenConfigExists() {
         when(businessConfigRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(configConMargen("40")));
 

@@ -11,5 +11,5 @@ public interface PedidoMapper {
 
     PedidoResumenResponse toResumenResponse(Pedido pedido);
 
-    PedidoAdminResponse toAdminResponse(Pedido pedido);
+    PedidoAdminResponse toAdminResponse(Pedido pedido, String linkDePago);
 }

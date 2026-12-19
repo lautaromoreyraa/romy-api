@@ -3,7 +3,6 @@ package com.catalogo.api.mapper.listaDelProveedor.impl;
 import com.catalogo.api.domain.ImportacionDeLista;
 import com.catalogo.api.dto.response.ImportacionDeListaResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
-import com.catalogo.api.enumeration.EstadoDeImportacion;
 import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import java.util.Arrays;
 import java.util.List;
@@ -18,15 +17,17 @@ public class ImportacionDeListaMapperImpl implements ImportacionDeListaMapper {
     }
 
     @Override
-    public ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion) {
-        SubidaDeListaResponse resultado = importacion.getEstado() == EstadoDeImportacion.TERMINADA
-                ? aResultado(
-                        valor(importacion.getArticulosEnLista()),
-                        valor(importacion.getPreciosActualizados()),
-                        valor(importacion.getPreciosSinCambios()),
-                        valor(importacion.getProductosFueraDeLaLista()),
-                        filas(importacion.getFilasInvalidas()))
-                : null;
+    public SubidaDeListaResponse aResultado(ImportacionDeLista importacion) {
+        return aResultado(
+                valor(importacion.getArticulosEnLista()),
+                valor(importacion.getPreciosActualizados()),
+                valor(importacion.getPreciosSinCambios()),
+                valor(importacion.getProductosFueraDeLaLista()),
+                filas(importacion.getFilasInvalidas()));
+    }
+
+    @Override
+    public ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion, SubidaDeListaResponse resultado) {
         return new ImportacionDeListaResponse(importacion.getId(), importacion.getEstado(), importacion.getIniciadaEn(),
                 importacion.getTerminadaEn(), resultado, importacion.getError());
     }

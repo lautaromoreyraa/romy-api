@@ -10,6 +10,7 @@ import com.catalogo.api.dto.response.CargaDeArticulosResponse;
 import com.catalogo.api.dto.response.PaginaDeArticulosResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
 import com.catalogo.api.enumeration.EstadoDeImportacion;
+import com.catalogo.api.exception.CampoInvalidoException;
 import com.catalogo.api.exception.ImportacionVencidaException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
@@ -30,6 +31,8 @@ import jakarta.persistence.criteria.Predicate;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -55,6 +58,10 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     private static final int LARGO_NOMBRE = 150;
     private static final BigDecimal PRECIO_MAXIMO = new BigDecimal("99999999.99");
     private static final int FILAS_INVALIDAS_INFORMADAS = 200;
+    private static final Duration TIEMPO_MAXIMO = Duration.ofMinutes(10);
+
+    private record PrecioCalculado(BigDecimal costo, BigDecimal precio) {
+    }
 
     private final ArticuloDeProveedorRepository articuloRepository;
     private final ProductRepository productRepository;
@@ -70,16 +77,18 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     public SubidaDeListaResponse subir(Long proveedorId, InputStream archivo, Long importacionId) {
         LecturaDeLista lectura = ListaDelProveedorUtil.leer(archivo);
         if (importacionId != null) {
+            Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
             importacionRepository.buscarBloqueada(importacionId)
                     .filter(importacion -> proveedorId.equals(importacion.getProveedor().getId()))
                     .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
+                    .filter(importacion -> importacion.getIniciadaEn() != null && !importacion.getIniciadaEn().isBefore(limite))
                     .orElseThrow(ImportacionVencidaException::new);
         }
 
         BigDecimal margen = margen();
         List<Integer> invalidas = new ArrayList<>(lectura.filasInvalidas());
         List<FilaDeLista> validas = new ArrayList<>();
-        Map<String, BigDecimal> precios = new HashMap<>();
+        Map<String, PrecioCalculado> precios = new HashMap<>();
         for (FilaDeLista fila : lectura.filas()) {
             BigDecimal precio = PrecioPublicoUtil.calcular(fila.precioConIva(), margen);
             if (precio.compareTo(PRECIO_MAXIMO) > 0) {
@@ -87,7 +96,7 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 continue;
             }
             validas.add(fila);
-            precios.put(fila.codigo().toLowerCase(Locale.ROOT), precio);
+            precios.put(fila.codigo().toLowerCase(Locale.ROOT), new PrecioCalculado(fila.precioConIva(), precio));
         }
         if (validas.isEmpty()) {
             throw new ListaDelProveedorInvalidaException("La lista no tiene ningún artículo válido.");
@@ -98,13 +107,16 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
         int fuera = 0;
         for (Product producto : productRepository.findByProveedorIdAndCodeIsNotNull(proveedorId)) {
             String codigo = producto.getCode().strip();
-            BigDecimal nuevo = precios.get(codigo.toLowerCase(Locale.ROOT));
-            if (nuevo == null) {
+            PrecioCalculado calculado = precios.get(codigo.toLowerCase(Locale.ROOT));
+            if (calculado == null) {
                 fuera++;
                 continue;
             }
-            if (producto.getPrice() == null || producto.getPrice().compareTo(nuevo) != 0) {
-                producto.setPrice(nuevo);
+            producto.setCosto(calculado.costo());
+            if (producto.isPrecioEditadoAMano()) {
+                sinCambios++;
+            } else if (producto.getPrice() == null || producto.getPrice().compareTo(calculado.precio()) != 0) {
+                producto.setPrice(calculado.precio());
                 actualizados++;
             } else {
                 sinCambios++;
@@ -151,7 +163,10 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
                 .stream()
                 .toList();
         Map<String, ArticuloDeProveedor> articulos = articuloRepository.findByProveedorIdAndCodigoIn(request.proveedorId(), codigos).stream()
-                .collect(Collectors.toMap(ArticuloDeProveedor::getCodigo, Function.identity()));
+                .collect(Collectors.toMap(
+                        articulo -> articulo.getCodigo().strip().toLowerCase(Locale.ROOT),
+                        Function.identity(),
+                        (primero, segundo) -> primero));
         Set<String> cargados = productRepository.findByProveedorIdAndCodeIn(request.proveedorId(), codigos).stream()
                 .map(producto -> producto.getCode().strip().toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
@@ -162,20 +177,23 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
         List<String> noEstan = new ArrayList<>();
         List<Product> nuevos = new ArrayList<>();
         for (String codigo : codigos) {
-            if (cargados.contains(codigo.toLowerCase(Locale.ROOT))) {
+            String clave = codigo.toLowerCase(Locale.ROOT);
+            if (!cargados.add(clave)) {
                 yaCargados.add(codigo);
                 continue;
             }
-            ArticuloDeProveedor articulo = articulos.get(codigo);
+            ArticuloDeProveedor articulo = articulos.get(clave);
             if (articulo == null) {
                 noEstan.add(codigo);
                 continue;
             }
             nuevos.add(Product.builder()
                     .proveedor(articulo.getProveedor())
-                    .code(codigo)
+                    .code(articulo.getCodigo())
                     .name(nombre(articulo))
+                    .costo(articulo.getPrecioConIva())
                     .price(PrecioPublicoUtil.calcular(articulo.getPrecioConIva(), margen))
+                    .precioEditadoAMano(false)
                     .category(categoria)
                     .active(true)
                     .displayOrder(orden++)
@@ -192,21 +210,17 @@ public class ListaDelProveedorServiceImpl implements ListaDelProveedorService {
     public void recalcularPrecios() {
         marcarPreciosActualizados();
         BigDecimal margen = margen();
-        var porProveedor = productRepository.findByCodeIsNotNull().stream()
-                .filter(producto -> producto.getProveedor() != null)
-                .collect(Collectors.groupingBy(producto -> producto.getProveedor().getId()));
-        porProveedor.forEach((id, productos) -> {
-            List<String> codigos = productos.stream().map(producto -> producto.getCode().strip()).toList();
-            Map<String, BigDecimal> costos = articuloRepository.findByProveedorIdAndCodigoIn(id, codigos).stream()
-                    .collect(Collectors.toMap(articulo -> articulo.getCodigo().toLowerCase(Locale.ROOT),
-                            ArticuloDeProveedor::getPrecioConIva));
-            for (Product producto : productos) {
-                BigDecimal costo = costos.get(producto.getCode().strip().toLowerCase(Locale.ROOT));
-                if (costo != null) {
-                    producto.setPrice(PrecioPublicoUtil.calcular(costo, margen));
-                }
+        for (Product producto : productRepository.findByCostoIsNotNull()) {
+            if (producto.isPrecioEditadoAMano()) {
+                continue;
             }
-        });
+            BigDecimal nuevo = PrecioPublicoUtil.calcular(producto.getCosto(), margen);
+            if (nuevo.compareTo(PRECIO_MAXIMO) > 0) {
+                throw new CampoInvalidoException("margenPorcentaje",
+                        "Con ese margen el precio de " + producto.getName() + " supera el máximo permitido.");
+            }
+            producto.setPrice(nuevo);
+        }
     }
 
     private void marcarPreciosActualizados() {

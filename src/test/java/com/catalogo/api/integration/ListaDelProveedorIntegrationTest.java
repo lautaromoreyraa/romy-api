@@ -897,4 +897,67 @@ class ListaDelProveedorIntegrationTest {
 
         return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
+
+    @Test
+    @SuppressWarnings("try")
+    void laSiguienteImportacionArrancaConLaFilaVencidaBloqueada() throws Exception {
+        var archivo = ListaDelProveedorDePrueba.delProveedor().articulo("33754", "PAPEL", "1", "$ 200,00").bytes();
+        var primera = new AtomicBoolean(true);
+        var enLectura = new CountDownLatch(1);
+        var interrumpida = new CountDownLatch(1);
+        var liberar = new CountDownLatch(1);
+        var salio = new CountDownLatch(1);
+        doAnswer(llamada -> {
+            if (!primera.getAndSet(false)) {
+                return llamada.callRealMethod();
+            }
+            Runnable tarea = llamada.getArgument(0);
+            ejecutor.execute(() -> {
+                try (var lector = mockStatic(ListaDelProveedorUtil.class, lectura -> {
+                    var resultado = lectura.callRealMethod();
+                    if (lectura.getMethod().getName().equals("leer")) {
+                        enLectura.countDown();
+                        try {
+                            liberar.await(20, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            interrumpida.countDown();
+                            liberar.await(20, TimeUnit.SECONDS);
+                        }
+                    }
+                    return resultado;
+                })) {
+                    tarea.run();
+                } finally {
+                    salio.countDown();
+                }
+            });
+            return null;
+        }).when(ejecutor).execute(any(Runnable.class));
+
+        var anterior = importacionDeListaService.iniciar(1L, archivo);
+        try (var tareas = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            try (var conexion = datos.getConnection(); var consulta = conexion.prepareStatement(
+                    "SELECT id FROM importacion_de_lista WHERE id=? FOR UPDATE")) {
+                assertThat(enLectura.await(5, TimeUnit.SECONDS)).isTrue();
+                var colgada = importacionDeListaRepository.findById(anterior.id()).orElseThrow();
+                colgada.setIniciadaEn(Instant.now().minus(Duration.ofMinutes(11)));
+                importacionDeListaRepository.saveAndFlush(colgada);
+                conexion.setAutoCommit(false);
+                consulta.setLong(1, anterior.id());
+                try (var fila = consulta.executeQuery()) {
+                    assertThat(fila.next()).isTrue();
+                    var siguiente = tareas.submit(() -> importacionDeListaService.iniciar(1L, archivo));
+                    assertThat(interrumpida.await(3, TimeUnit.SECONDS)).as("interrupción con fila bloqueada").isTrue();
+                    var nueva = siguiente.get(3, TimeUnit.SECONDS);
+                    assertThat(nueva.id()).isGreaterThan(anterior.id());
+                    assertThat(esperarQueTermine(nueva.id()).get("estado").asString()).isEqualTo("TERMINADA");
+                } finally {
+                    conexion.rollback();
+                }
+            } finally {
+                liberar.countDown();
+                assertThat(salio.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
 }

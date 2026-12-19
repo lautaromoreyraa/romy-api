@@ -8,7 +8,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface ArticuloDeProveedorRepository
-        extends JpaRepository<ArticuloDeProveedor, Long>, JpaSpecificationExecutor<ArticuloDeProveedor>, ArticuloDeProveedorLotesRepository {
+        extends JpaRepository<ArticuloDeProveedor, Long>, JpaSpecificationExecutor<ArticuloDeProveedor>,
+                ArticuloDeProveedorPorLotesRepository {
 
     Optional<ArticuloDeProveedor> findByProveedorIdAndCodigo(Long proveedorId, String codigo);
 

@@ -50,6 +50,9 @@ public class ProductMapperImpl implements ProductMapper {
                 variants,
                 product.getProveedor() == null ? null : product.getProveedor().getId(),
                 product.getProveedor() == null ? null : product.getProveedor().getNombre(),
+                product.getVersion(),
+                product.getCosto(),
+                product.isPrecioEditadoAMano(),
                 product.isSinStock());
     }
 }

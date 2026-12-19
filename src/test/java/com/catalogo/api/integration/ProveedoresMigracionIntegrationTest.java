@@ -51,14 +51,15 @@ class ProveedoresMigracionIntegrationTest {
                     """);
             sql.update("INSERT INTO articulo_de_proveedor VALUES ('ABC','Libro','123',90.50)");
             sql.update("INSERT INTO importacion_de_lista (estado,iniciada_en) VALUES ('TERMINADA',NOW())");
-            String productos = "SELECT id,name,code,price,image_url,display_order FROM product ORDER BY display_order";
+            sql.update("UPDATE product SET updated_at='2019-02-10 11:12:13'");
+            String productos = "SELECT id,name,code,price,image_url,display_order,updated_at FROM product ORDER BY display_order";
             var antes = sql.queryForList(productos);
 
             Flyway.configure().dataSource(datos).target("17").load().migrate();
 
             assertThat(sql.queryForList(productos)).isEqualTo(antes);
             assertThat(sql.queryForList("SELECT proveedor_id FROM product ORDER BY id", Long.class))
-                    .containsExactly(1L, null);
+                    .containsExactly(1L, 1L);
             assertThat(sql.queryForObject("SELECT proveedor_id FROM importacion_de_lista", Long.class)).isOne();
             assertThat(sql.queryForObject("""
                     SELECT id FROM articulo_de_proveedor WHERE proveedor_id=1 AND codigo='ABC'
@@ -102,7 +103,7 @@ class ProveedoresMigracionIntegrationTest {
             assertThatThrownBy(() -> sql.update(insertar, segundo)).isInstanceOf(DataIntegrityViolationException.class);
             assertThatThrownBy(() -> sql.update(insertar, 99999)).isInstanceOf(DataIntegrityViolationException.class);
         }
-        for (String tabla : java.util.List.of("articulo_de_proveedor", "importacion_de_lista")) {
+        for (String tabla : java.util.List.of("product", "articulo_de_proveedor", "importacion_de_lista")) {
             assertThatThrownBy(() -> sql.update("UPDATE " + tabla + " SET proveedor_id=NULL"))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }

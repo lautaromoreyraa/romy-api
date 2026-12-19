@@ -8,10 +8,6 @@ import java.util.List;
 
 public interface ProductMapper {
 
-    default ProductResponse toResponse(Product product) {
-        return toResponse(product, product.getVariants());
-    }
-
     ProductResponse toResponse(Product product, List<ProductVariant> variantes);
 
     AdminProductResponse toAdminResponse(Product product);

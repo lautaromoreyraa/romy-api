@@ -68,11 +68,8 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         if (!proveedores.existsById(proveedorId)) {
             throw new ResourceNotFoundException("Proveedor inexistente: " + proveedorId);
         }
-        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
-            vencerLasColgadas();
-            if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
-                throw new ConflictException(YA_HAY_UNA);
-            }
+        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO) && hayImportacionVigente()) {
+            throw new ConflictException(YA_HAY_UNA);
         }
         ImportacionDeLista guardada = repositorio.save(ImportacionDeLista.builder()
                 .proveedor(Proveedor.builder().id(proveedorId).build())
@@ -88,13 +85,21 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
                 hilos.remove(id);
             }
         });
-        return mapper.aRespuesta(guardada);
+        return aRespuesta(guardada);
     }
 
     @Override
     public Optional<ImportacionDeListaResponse> ultima(Long proveedorId) {
-        vencerLasColgadas();
-        return repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId).map(mapper::aRespuesta);
+        Optional<ImportacionDeLista> encontrada = repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId);
+        if (encontrada.isEmpty()) {
+            return Optional.empty();
+        }
+        ImportacionDeLista importacion = encontrada.get();
+        if (estaVencida(importacion, reloj.instant().minus(TIEMPO_MAXIMO))) {
+            vencer(importacion);
+            importacion = repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId).orElse(importacion);
+        }
+        return Optional.of(aRespuesta(importacion));
     }
 
     @Override
@@ -132,23 +137,50 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     }
 
     private synchronized void vencerLasColgadas() {
+        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
+            hayImportacionVigente();
+        }
+    }
+
+    private synchronized boolean hayImportacionVigente() {
         Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
-        repositorio.findAll().stream()
-                .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
-                .filter(importacion -> importacion.getIniciadaEn() != null && importacion.getIniciadaEn().isBefore(limite))
-                .forEach(importacion -> {
-                    Long id = importacion.getId();
-                    fallar(id, VENCIDA);
-                    Thread hilo = hilos.get(id);
-                    if (hilo != null && hilo != Thread.currentThread()) {
-                        hilo.interrupt();
-                    }
-                });
+        boolean vigente = false;
+        for (ImportacionDeLista importacion : repositorio.findAll()) {
+            if (importacion.getEstado() != EstadoDeImportacion.EN_PROCESO) {
+                continue;
+            }
+            if (estaVencida(importacion, limite)) {
+                vencer(importacion);
+            } else {
+                vigente = true;
+            }
+        }
+        return vigente;
+    }
+
+    private static boolean estaVencida(ImportacionDeLista importacion, Instant limite) {
+        return importacion.getEstado() == EstadoDeImportacion.EN_PROCESO
+                && importacion.getIniciadaEn() != null
+                && importacion.getIniciadaEn().isBefore(limite);
+    }
+
+    private synchronized void vencer(ImportacionDeLista importacion) {
+        Long id = importacion.getId();
+        Thread hilo = hilos.get(id);
+        if (hilo != null && hilo != Thread.currentThread()) {
+            hilo.interrupt();
+        }
+        fallar(id, VENCIDA);
     }
 
     private synchronized void terminar(Long id, SubidaDeListaResponse resultado) {
         vencerLasColgadas();
+        Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
         repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
+            if (estaVencida(importacion, limite)) {
+                fallar(id, VENCIDA);
+                return;
+            }
             importacion.setEstado(EstadoDeImportacion.TERMINADA);
             importacion.setTerminadaEn(reloj.instant());
             importacion.setArticulosEnLista(resultado.articulosEnLista());
@@ -164,6 +196,9 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
 
     private synchronized void fallar(Long id, String mensaje) {
         try {
+            if (repositorio.estaBloqueada(id)) {
+                return;
+            }
             repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
                 importacion.setEstado(EstadoDeImportacion.FALLIDA);
                 importacion.setTerminadaEn(reloj.instant());
@@ -173,5 +208,12 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         } catch (RuntimeException e) {
             log.error("No se pudo marcar como fallida la importación de lista {}", id, e);
         }
+    }
+
+    private ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion) {
+        SubidaDeListaResponse resultado = importacion.getEstado() == EstadoDeImportacion.TERMINADA
+                ? mapper.aResultado(importacion)
+                : null;
+        return mapper.aRespuesta(importacion, resultado);
     }
 }
