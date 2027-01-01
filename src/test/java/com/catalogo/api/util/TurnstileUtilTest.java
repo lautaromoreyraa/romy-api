@@ -1,13 +1,45 @@
 package com.catalogo.api.util;
 
+import static com.catalogo.api.fixture.RespuestasDeTurnstile.CON_CLAVE_DE_PRUEBA;
+import static com.catalogo.api.fixture.RespuestasDeTurnstile.FALLIDA_CON_CLAVE_DE_PRUEBA;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TurnstileUtilTest {
 
     private static final List<String> HOSTNAMES = List.of("romy.com.ar", "administracion.romy.com.ar");
+
+    @Test
+    void apruebaLaRespuestaDeLaClaveDePruebaSinAccion() {
+        assertThat(TurnstileUtil.aprobadoConClaveDePrueba(CON_CLAVE_DE_PRUEBA)).isTrue();
+    }
+
+    @Test
+    void rechazaLaClaveDePruebaCuandoSuccessEsFalso() {
+        assertThat(TurnstileUtil.aprobadoConClaveDePrueba(FALLIDA_CON_CLAVE_DE_PRUEBA)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"success\":true}",
+            "{\"success\":true,\"metadata\":{}}",
+            "{\"success\":true,\"metadata\":{\"result_with_testing_key\":false}}"
+    })
+    void rechazaComoPruebaUnaRespuestaExitosaSinMarcaOConMarcaFalsa(String cuerpo) {
+        assertThat(TurnstileUtil.aprobadoConClaveDePrueba(cuerpo)).isFalse();
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "<html>Bad Gateway</html>")
+    void rechazaComoPruebaUnaRespuestaNulaVaciaOEnHtml(String cuerpo) {
+        assertThat(TurnstileUtil.aprobadoConClaveDePrueba(cuerpo)).isFalse();
+    }
 
     private static String respuesta(boolean success, String hostname, String accion) {
         return """

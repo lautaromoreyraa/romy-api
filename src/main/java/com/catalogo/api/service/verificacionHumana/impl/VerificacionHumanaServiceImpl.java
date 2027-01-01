@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 
 @Slf4j
@@ -25,12 +27,15 @@ public class VerificacionHumanaServiceImpl implements VerificacionHumanaService 
 
     private final String secreto;
     private final List<String> hostnames;
+    private final boolean aceptaClaveDePrueba;
     private final HttpClient cliente = HttpClient.newBuilder().connectTimeout(TIEMPO_MAXIMO).build();
 
     public VerificacionHumanaServiceImpl(
             @Value("${app.turnstile.secret}") String secreto,
-            @Value("${app.turnstile.hostnames}") String hostnames) {
+            @Value("${app.turnstile.hostnames}") String hostnames,
+            Environment entorno) {
         this.secreto = secreto;
+        this.aceptaClaveDePrueba = entorno.acceptsProfiles(Profiles.of("dev & !prod"));
         this.hostnames = Arrays.stream(hostnames.split(",")).map(String::strip).filter(host -> !host.isEmpty()).toList();
     }
 
@@ -52,7 +57,9 @@ public class VerificacionHumanaServiceImpl implements VerificacionHumanaService 
             log.warn("No se pudo consultar a Turnstile: {}", e.toString());
             throw new VerificacionHumanaException(e);
         }
-        if (!TurnstileUtil.aprobado(cuerpo, hostnames, accion)) {
+        boolean aprobado = TurnstileUtil.aprobado(cuerpo, hostnames, accion)
+                || aceptaClaveDePrueba && TurnstileUtil.aprobadoConClaveDePrueba(cuerpo);
+        if (!aprobado) {
             throw new VerificacionHumanaException();
         }
     }

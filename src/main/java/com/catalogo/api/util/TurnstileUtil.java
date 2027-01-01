@@ -29,4 +29,17 @@ public final class TurnstileUtil {
             return false;
         }
     }
+
+    public static boolean aprobadoConClaveDePrueba(String respuestaDeSiteverify) {
+        if (respuestaDeSiteverify == null) {
+            return false;
+        }
+        try {
+            JsonNode respuesta = JSON.readTree(respuestaDeSiteverify);
+            return respuesta.path("success").asBoolean(false)
+                    && respuesta.path("metadata").path("result_with_testing_key").asBoolean(false);
+        } catch (JacksonException e) {
+            return false;
+        }
+    }
 }
