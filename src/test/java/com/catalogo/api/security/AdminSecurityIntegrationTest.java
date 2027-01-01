@@ -18,9 +18,13 @@ import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +34,7 @@ import com.catalogo.api.service.jwt.JwtService;
 import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -332,6 +337,37 @@ class AdminSecurityIntegrationTest {
                   "currency": "ARS",
                   "margenPorcentaje": 0
                 }""".formatted(name);
+    }
+
+    private String tokenVencido() {
+        return Jwts.builder()
+                .subject("admin")
+                .expiration(new Date(0))
+                .signWith(Keys.hmacShaKeyFor(
+                        "integration-test-secret-key-at-least-32-bytes-long".getBytes(StandardCharsets.UTF_8)))
+                .compact();
+    }
+
+    @Test
+    void el401DeLaAdministracionSoloLoPuedeLeerElOrigenDelPanel() throws Exception {
+        HttpHeaders sinToken = new HttpHeaders();
+        HttpHeaders conTokenVencido = new HttpHeaders();
+        conTokenVencido.setBearerAuth(tokenVencido());
+
+        for (HttpHeaders autorizacion : java.util.List.of(sinToken, conTokenVencido)) {
+            mockMvc.perform(get("/api/admin/products")
+                            .headers(autorizacion)
+                            .header("Origin", "https://administracion.tienda.test"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().string("Access-Control-Allow-Origin", "https://administracion.tienda.test"));
+
+            for (String ajeno : java.util.List.of("https://tienda.test", "https://otro.test")) {
+                mockMvc.perform(get("/api/admin/products")
+                                .headers(autorizacion)
+                                .header("Origin", ajeno))
+                        .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+            }
+        }
     }
 
     @Test
