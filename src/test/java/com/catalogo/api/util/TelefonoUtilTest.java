@@ -11,17 +11,17 @@ class TelefonoUtilTest {
 
     @Test
     void unCelularDeDiezDigitosSinPrefijosQuedaCon549Adelante() {
-        assertThat(TelefonoUtil.normalizar("3624123456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("3624632790")).contains("5493624632790");
     }
 
     @Test
     void sacaElCeroDeLaCaracteristicaYElQuinceDespuesDeElla() {
-        assertThat(TelefonoUtil.normalizar("0362 15 4123456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("0362 15 4632790")).contains("5493624632790");
     }
 
     @Test
     void unNumeroInternacionalConMasYEspaciosYGuionesQuedaIgual() {
-        assertThat(TelefonoUtil.normalizar("+54 9 362 412-3456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("+54 9 362 463-2790")).contains("5493624632790");
     }
 
     @Test
@@ -31,17 +31,17 @@ class TelefonoUtilTest {
 
     @Test
     void unNumeroYaNormalizadoNoCambia() {
-        assertThat(TelefonoUtil.normalizar("5493624123456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("5493624632790")).contains("5493624632790");
     }
 
     @Test
     void sacaElDobleCeroInternacionalDelPrincipio() {
-        assertThat(TelefonoUtil.normalizar("00 54 9 362 4123456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("00 54 9 362 4632790")).contains("5493624632790");
     }
 
     @Test
     void conCincuentaYCuatroSinElNueveQuedaIgualQueConElNueve() {
-        assertThat(TelefonoUtil.normalizar("54 362 4123456")).contains("5493624123456");
+        assertThat(TelefonoUtil.normalizar("54 362 4632790")).contains("5493624632790");
     }
 
     @Test
@@ -51,12 +51,12 @@ class TelefonoUtilTest {
 
     @Test
     void conCaracteristicaDeTresDigitosSacaElQuinceQueVieneDespues() {
-        assertThat(TelefonoUtil.normalizar("0351 15 6123456")).contains("5493516123456");
+        assertThat(TelefonoUtil.normalizar("0351 15 6234987")).contains("5493516234987");
     }
 
     @Test
-    void elCelularDelEjemploDelMensajeDeErrorSigueSiendoValido() {
-        assertThat(TelefonoUtil.normalizar("362 4123456")).contains("5493624123456");
+    void aceptaElCelularDeRomy() {
+        assertThat(TelefonoUtil.normalizar("362 4632790")).contains("5493624632790");
     }
 
     @ParameterizedTest
@@ -67,10 +67,10 @@ class TelefonoUtilTest {
 
     @ParameterizedTest
     @CsvSource({
-            "3624123456, 5493624123456",
-            "362-412-3456, 5493624123456",
-            "(362) 4123456, 5493624123456",
-            "+5493624123456, 5493624123456",
+            "3624632790, 5493624632790",
+            "362-463-2790, 5493624632790",
+            "(362) 4632790, 5493624632790",
+            "+5493624632790, 5493624632790",
             "011 5823 4917, 5491158234917",
             "11 15 5823 4917, 5491158234917"
     })
@@ -111,6 +111,8 @@ class TelefonoUtilTest {
             "300 4582937",
             "399 4582937",
             "201 4582937",
+            "200 4123456",
+            "200 4632790",
             "10 45829371"
     })
     void rechazaUnaCaracteristicaQueNoExisteEnElPlanArgentino(String telefono) {
@@ -159,8 +161,14 @@ class TelefonoUtilTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"3624123456", "3624234567", "3416123456", "1145123456"})
-    void unaEscaleraDeMenosDeSieteDigitosAlFinalNoEsRelleno(String telefono) {
+    @ValueSource(strings = {"3756 123456", "3756 456789", "3756 654321", "362 4123456", "3624234567", "3416123456", "1145123456", "0362 15 465-4321"})
+    void rechazaUnaSecuenciaDeSeisDigitosAlFinal(String telefono) {
+        assertThat(TelefonoUtil.normalizar(telefono)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"3624512345", "3624954321", "3416523456", "1145465432"})
+    void unaEscaleraDeCincoDigitosAlFinalNoEsRelleno(String telefono) {
         assertThat(TelefonoUtil.normalizar(telefono)).contains("549" + telefono);
     }
 

@@ -1,11 +1,11 @@
 package com.catalogo.api.mapper.product.impl;
 
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.AdminProductVariantResponse;
 import com.catalogo.api.dto.response.ProductResponse;
 import com.catalogo.api.dto.response.ProductVariantResponse;
-import com.catalogo.api.domain.Product;
-import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.mapper.product.ProductMapper;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -14,21 +14,19 @@ import org.springframework.stereotype.Component;
 public class ProductMapperImpl implements ProductMapper {
 
     @Override
-    public ProductResponse toResponse(Product product) {
-        List<ProductVariantResponse> activeVariants = product.getVariants().stream()
-                .filter(ProductVariant::isActive)
+    public ProductResponse toResponse(Product product, List<ProductVariant> variantes) {
+        List<ProductVariantResponse> variants = variantes.stream()
                 .map(variant -> new ProductVariantResponse(variant.getId(), variant.getName(), variant.getPrice()))
                 .toList();
 
         return new ProductResponse(
                 product.getId(),
-                product.getCode(),
                 product.getName(),
                 product.getDescription(),
                 product.getImageUrl(),
                 product.getPrice(),
                 product.getCategory().getId(),
-                activeVariants,
+                variants,
                 product.isSinStock());
     }
 
@@ -50,6 +48,11 @@ public class ProductMapperImpl implements ProductMapper {
                 product.isActive(),
                 product.getDisplayOrder(),
                 variants,
+                product.getProveedor() == null ? null : product.getProveedor().getId(),
+                product.getProveedor() == null ? null : product.getProveedor().getNombre(),
+                product.getVersion(),
+                product.getCosto(),
+                product.isPrecioEditadoAMano(),
                 product.isSinStock());
     }
 }

@@ -31,23 +31,25 @@ public class AdminListaDelProveedorController {
     private final ImportacionDeListaService importacionDeListaService;
 
     @PostMapping(consumes = "multipart/form-data")
-    public ResponseEntity<ImportacionDeListaResponse> subir(@RequestPart("archivo") MultipartFile archivo) throws IOException {
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(importacionDeListaService.iniciar(archivo.getBytes()));
+    public ResponseEntity<ImportacionDeListaResponse> subir(
+            @RequestParam Long proveedorId, @RequestPart("archivo") MultipartFile archivo) throws IOException {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(importacionDeListaService.iniciar(proveedorId, archivo.getBytes()));
     }
 
     @GetMapping("/importaciones/ultima")
-    public ResponseEntity<ImportacionDeListaResponse> ultimaImportacion() {
-        return importacionDeListaService.ultima()
+    public ResponseEntity<ImportacionDeListaResponse> ultimaImportacion(@RequestParam Long proveedorId) {
+        return importacionDeListaService.ultima(proveedorId)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @GetMapping
     public PaginaDeArticulosResponse buscar(
+            @RequestParam Long proveedorId,
             @RequestParam(required = false) String buscar,
             @RequestParam(defaultValue = "0") @Min(0) int pagina,
             @RequestParam(defaultValue = "50") @Min(1) @Max(100) int tamanio) {
-        return listaDelProveedorService.buscar(buscar, pagina, tamanio);
+        return listaDelProveedorService.buscar(proveedorId, buscar, pagina, tamanio);
     }
 
     @PostMapping("/cargar")

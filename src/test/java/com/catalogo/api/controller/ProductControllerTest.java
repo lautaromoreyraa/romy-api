@@ -1,5 +1,6 @@
 package com.catalogo.api.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
@@ -37,7 +38,7 @@ class ProductControllerTest {
     @Test
     void getProducts_returns200WithNestedVariants_whenNoCategoryFilter() throws Exception {
         ProductResponse product = new ProductResponse(
-                10L, null, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
+                10L, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
                 List.of(new ProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"))), false);
         when(productService.getProducts(isNull())).thenReturn(List.of(product));
 
@@ -61,7 +62,7 @@ class ProductControllerTest {
     @Test
     void getProduct_returns200_whenFound() throws Exception {
         ProductResponse product = new ProductResponse(
-                10L, null, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
+                10L, "Muzzarella", "Clásica", "https://img/muzza.png", new BigDecimal("8000.00"), 1L,
                 List.of(new ProductVariantResponse(100L, "Extra queso", new BigDecimal("800.00"))), false);
         when(productService.getProduct(10L)).thenReturn(product);
 
@@ -80,20 +81,38 @@ class ProductControllerTest {
     }
 
     @Test
-    void elCatalogoPublicoExponeElCodigoDelProducto() throws Exception {
+    void elDetalleDelCatalogoPublicoNoExponeElCodigoDelProveedor() throws Exception {
         when(productService.getProduct(10L)).thenReturn(new ProductResponse(
-                10L, "PIZ-01", "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), false));
+                10L, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), false));
 
-        mockMvc.perform(get("/api/products/10"))
+        String cuerpo = mockMvc.perform(get("/api/products/10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("PIZ-01"));
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.codigo").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(cuerpo).doesNotContain("PIZ-01");
+    }
+
+    @Test
+    void elListadoDelCatalogoPublicoNoExponeElCodigoDelProveedor() throws Exception {
+        when(productService.getProducts(isNull())).thenReturn(List.of(new ProductResponse(
+                10L, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), false)));
+
+        String cuerpo = mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].code").doesNotExist())
+                .andExpect(jsonPath("$[0].codigo").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(cuerpo).doesNotContain("PIZ-01");
     }
 
     @Test
     void elCatalogoPublicoExponeSinStockEnElListado() throws Exception {
         when(productService.getProducts(isNull())).thenReturn(List.of(
-                new ProductResponse(10L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), true),
-                new ProductResponse(11L, null, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, List.of(), false)));
+                new ProductResponse(10L, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), true),
+                new ProductResponse(11L, "Fugazza", null, null, new BigDecimal("8500.00"), 1L, List.of(), false)));
 
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk())
@@ -105,7 +124,7 @@ class ProductControllerTest {
     @Test
     void elDetalleDelCatalogoPublicoExponeSinStock() throws Exception {
         when(productService.getProduct(10L)).thenReturn(new ProductResponse(
-                10L, null, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), true));
+                10L, "Muzzarella", null, null, new BigDecimal("8000.00"), 1L, List.of(), true));
 
         mockMvc.perform(get("/api/products/10"))
                 .andExpect(status().isOk())

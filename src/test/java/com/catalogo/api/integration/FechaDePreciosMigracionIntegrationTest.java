@@ -3,7 +3,7 @@ package com.catalogo.api.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -16,7 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 
 @Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
@@ -31,7 +31,7 @@ class FechaDePreciosMigracionIntegrationTest {
     private VerificacionHumanaService verificacionHumana;
 
     @Autowired
-    private MySQLContainer<?> mysql;
+    private MySQLContainer mysql;
 
     @Test
     void laV15TomaComoFechaDePreciosLaUltimaImportacionTerminada() throws Exception {

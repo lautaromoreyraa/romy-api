@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -94,10 +94,10 @@ class AdminProductReconciliationIntegrationTest {
         long a4Id = -1;
         long a5Id = -1;
         for (JsonNode variant : created.get("variants")) {
-            if (variant.get("name").asText().equals("A4")) {
+            if (variant.get("name").asString().equals("A4")) {
                 a4Id = variant.get("id").asLong();
             }
-            if (variant.get("name").asText().equals("A5")) {
+            if (variant.get("name").asString().equals("A5")) {
                 a5Id = variant.get("id").asLong();
             }
         }
@@ -221,6 +221,6 @@ class AdminProductReconciliationIntegrationTest {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(loginResult.getResponse().getContentAsString());
-        return body.get("token").asText();
+        return body.get("token").asString();
     }
 }

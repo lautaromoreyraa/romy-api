@@ -11,9 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -34,7 +35,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -61,13 +62,16 @@ class CodigoDeProductoIntegrationTest {
     private ProductRepository productRepository;
 
     @Autowired
+    private ProveedorRepository proveedorRepository;
+
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private ObjectMapper objectMapper;
 
     @Autowired
-    private MySQLContainer<?> mysql;
+    private MySQLContainer mysql;
 
     private Long categoryId;
     private String token;
@@ -105,14 +109,17 @@ class CodigoDeProductoIntegrationTest {
     }
 
     @Test
-    void laColumnaCodeTieneUnIndiceUnico() {
+    void elCodigoEsUnicoDentroDeCadaProveedor() {
         Integer indicesUnicos = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.STATISTICS s
                 WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME = 'product' AND s.NON_UNIQUE = 0
                   AND s.COLUMN_NAME = 'code'
+                  AND EXISTS (SELECT 1 FROM information_schema.STATISTICS o
+                       WHERE o.TABLE_SCHEMA = s.TABLE_SCHEMA AND o.TABLE_NAME = s.TABLE_NAME
+                         AND o.INDEX_NAME = s.INDEX_NAME AND o.COLUMN_NAME = 'proveedor_id')
                   AND (SELECT COUNT(*) FROM information_schema.STATISTICS o
                        WHERE o.TABLE_SCHEMA = s.TABLE_SCHEMA AND o.TABLE_NAME = s.TABLE_NAME
-                         AND o.INDEX_NAME = s.INDEX_NAME) = 1
+                         AND o.INDEX_NAME = s.INDEX_NAME) = 2
                 """, Integer.class);
 
         assertThat(indicesUnicos).isGreaterThanOrEqualTo(1);
@@ -160,7 +167,7 @@ class CodigoDeProductoIntegrationTest {
     }
 
     @Test
-    void laBaseRechazaDosProductosConElMismoCodigo() {
+    void laBaseRechazaDosProductosConElMismoCodigoEnElMismoProveedor() {
         String repetido = "UNI-" + System.nanoTime();
         productRepository.saveAndFlush(producto("Muzzarella", repetido));
 
@@ -264,10 +271,57 @@ class CodigoDeProductoIntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void elCatalogoPublicoNoExponeElCodigoDelProveedorNiEnElListadoNiEnElDetalle() throws Exception {
+        String codigo = "PRV-" + System.nanoTime();
+        long id = idDe(crear(cuerpo("Cuaderno del proveedor", codigo)).andExpect(status().isCreated()).andReturn());
+
+        String listado = mockMvc.perform(get("/api/products"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode delListado = null;
+        for (JsonNode producto : objectMapper.readTree(listado)) {
+            if (producto.get("id").asLong() == id) {
+                delListado = producto;
+            }
+        }
+        assertThat(delListado).isNotNull();
+        assertThat(delListado.has("code")).isFalse();
+        assertThat(delListado.has("codigo")).isFalse();
+        assertThat(listado).doesNotContain(codigo);
+
+        String detalle = mockMvc.perform(get("/api/products/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.codigo").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(detalle).doesNotContain(codigo);
+    }
+
+    @Test
+    void elPanelSigueMostrandoElCodigoDelProveedor() throws Exception {
+        String codigo = "PNL-" + System.nanoTime();
+        long id = idDe(crear(cuerpo("Cuaderno del panel", codigo)).andExpect(status().isCreated()).andReturn());
+
+        JsonNode listado = objectMapper.readTree(mockMvc.perform(get("/api/admin/products")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode delPanel = null;
+        for (JsonNode producto : listado) {
+            if (producto.get("id").asLong() == id) {
+                delPanel = producto;
+            }
+        }
+        assertThat(delPanel).isNotNull();
+        assertThat(delPanel.get("code").asString()).isEqualTo(codigo);
+    }
+
     private Product producto(String nombre, String codigo) {
         return Product.builder()
                 .category(categoryRepository.findById(categoryId).orElseThrow())
                 .code(codigo)
+                .proveedor(proveedorRepository.findById(1L).orElseThrow())
                 .name(nombre)
                 .price(new BigDecimal("8000.00"))
                 .active(true)
@@ -307,6 +361,6 @@ class CodigoDeProductoIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }

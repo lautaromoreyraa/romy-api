@@ -9,7 +9,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.env.PropertiesPropertySourceLoader;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
@@ -24,14 +23,11 @@ class ReglasDeConfiguracionTest {
 
     @BeforeAll
     static void cargar() throws IOException {
-        for (String nombre : List.of("application.yaml", "application.yml")) {
-            ClassPathResource yaml = new ClassPathResource(nombre);
-            if (yaml.exists()) {
-                documentos = new YamlPropertySourceLoader().load("application", yaml);
-                return;
-            }
+        documentos = new ArrayList<>();
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+        for (String nombre : List.of("application.yml", "application-dev.yml", "application-prod.yml")) {
+            documentos.addAll(loader.load(nombre, new ClassPathResource(nombre)));
         }
-        documentos = new PropertiesPropertySourceLoader().load("application", new ClassPathResource("application.properties"));
     }
 
     private static void valeEnTodosLosPerfiles(String clave, String esperado) {

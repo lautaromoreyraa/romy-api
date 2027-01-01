@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.catalogo.api.domain.BusinessConfig;
 import com.catalogo.api.fixture.FixtureDeMysql;
 import com.catalogo.api.repository.BusinessConfigRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import java.math.BigDecimal;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -163,13 +163,10 @@ class DireccionDelNegocioIntegrationTest {
 
     private ResultActions actualizar(String direccionJson) throws Exception {
         String direccion = direccionJson == null ? "" : ",\"direccion\":" + direccionJson;
-        String margen = jdbcTemplate.queryForObject(
-                "SELECT margen_porcentaje FROM business_config ORDER BY id LIMIT 1", BigDecimal.class).toPlainString();
         return mockMvc.perform(put("/api/admin/business-config")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"Librería Romy\",\"logoUrl\":null,\"whatsappNumber\":\"5493624123456\","
-                        + "\"currency\":\"ARS\",\"margenPorcentaje\":" + margen + direccion + "}"));
+                .content("{\"name\":\"Librería Romy\",\"logoUrl\":null,\"whatsappNumber\":\"5493624123456\"" + direccion + "}"));
     }
 
     private String direccionGuardada() {
@@ -185,6 +182,6 @@ class DireccionDelNegocioIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
 
-        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return objectMapper.readTree(login.getResponse().getContentAsString()).get("token").asString();
     }
 }

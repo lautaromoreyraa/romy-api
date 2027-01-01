@@ -43,11 +43,33 @@ class ReglasDeCapasTest {
             .allowEmptyShould(true);
 
     @ArchTest
-    static final ArchRule loPublicoNoDependeDeLaAdministracion = noClasses()
-            .that().resideInAPackage(BASE + ".service.publico..")
-            .should().dependOnClassesThat().resideInAPackage(BASE + ".service.administracion..")
-            .because("el sitio público tiene que poder leer sin arrastrar lo que sólo usa el panel")
-            .allowEmptyShould(true);
+    static final ArchRule soloLosRepositoriosUsanJdbcParaLosLotes = noClasses()
+            .that().resideOutsideOfPackage(BASE + ".repository..")
+            .should().dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.core.JdbcTemplate");
+
+    @ArchTest
+    static final ArchRule soloConfigAjustaLaSeguridadDePoi = noClasses()
+            .that().resideOutsideOfPackage(BASE + ".config..")
+            .should().dependOnClassesThat().haveFullyQualifiedName("org.apache.poi.openxml4j.util.ZipSecureFile");
+
+    @ArchTest
+    static final ArchRule elMapperNoDecideElEnlaceSegunElEstado = noClasses()
+            .that().resideInAPackage(BASE + ".mapper..")
+            .should().accessField("com.catalogo.api.enumeration.EstadoDePedido", "CONFIRMADO");
+
+    @ArchTest
+    static final ArchRule soloLosMappersConstruyenLasRespuestasDeImportacion =
+            com.tngtech.archunit.lang.syntax.ArchRuleDefinition.constructors()
+                    .that().areDeclaredInClassesThat().haveSimpleName("ImportacionDeListaResponse")
+                    .or().areDeclaredInClassesThat().haveSimpleName("SubidaDeListaResponse")
+                    .should().onlyBeCalled().byClassesThat().resideInAPackage(BASE + ".mapper..");
+
+    @ArchTest
+    static final ArchRule losPedidosNoUsanElAreaDelLoginDelPanel = noClasses()
+            .that().resideInAPackage(BASE + ".service.pedido..")
+            .should().dependOnClassesThat().resideInAPackage(BASE + ".service.adminAuth..")
+            .because("la verificación humana de los pedidos vive en un área propia de service: "
+                    + "el login del panel puede usarla, pero los pedidos no dependen de la autenticación del panel");
 
     @ArchTest
     static final ArchRule sinCiclosEntreCapas = slices()
@@ -55,4 +77,9 @@ class ReglasDeCapasTest {
             .should().beFreeOfCycles()
             .because("un ciclo entre capas deja de tener un arriba y un abajo, y cualquier cambio arrastra a las dos")
             .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule elMapperNoDecideSiSePublicaElResultado = noClasses()
+            .that().resideInAPackage(BASE + ".mapper..")
+            .should().accessField(com.catalogo.api.enumeration.EstadoDeImportacion.class, "TERMINADA");
 }

@@ -5,9 +5,9 @@ import java.util.Optional;
 
 public interface ImportacionDeListaService {
 
-    ImportacionDeListaResponse iniciar(byte[] archivo);
+    ImportacionDeListaResponse iniciar(Long proveedorId, byte[] archivo);
 
-    Optional<ImportacionDeListaResponse> ultima();
+    Optional<ImportacionDeListaResponse> ultima(Long proveedorId);
 
     void marcarInterrumpidas();
 }

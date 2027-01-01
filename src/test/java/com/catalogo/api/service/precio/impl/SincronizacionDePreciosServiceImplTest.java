@@ -17,12 +17,14 @@ import ch.qos.logback.core.read.ListAppender;
 import com.catalogo.api.config.PropiedadesDePlanillaDePrecios;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.domain.ProductVariant;
 import com.catalogo.api.dto.response.SincronizacionDePreciosResponse;
 import com.catalogo.api.exception.PlanillaDePreciosException;
 import com.catalogo.api.exception.PlanillaNoConfiguradaException;
 import com.catalogo.api.fixture.RelojDePrueba;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.precio.DescargaDePlanillaService;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -51,9 +53,13 @@ import org.springframework.transaction.annotation.Transactional;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class SincronizacionDePreciosServiceImplTest {
 
+    private static final Proveedor PRINCIPAL = Proveedor.builder().id(1L).nombre("Principal").build();
     private static final String URL = "https://docs.google.com/spreadsheets/d/e/planilla/pub?output=csv";
     private static final Duration VIGENCIA = Duration.ofMinutes(5);
     private static final Category PIZZAS = Category.builder().id(1L).name("Pizzas").displayOrder(0).active(true).build();
+
+    @Mock
+    private ProveedorRepository proveedores;
 
     @Mock
     private ProductRepository productRepository;
@@ -67,11 +73,13 @@ class SincronizacionDePreciosServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        when(productRepository.findByCodeIsNotNull()).thenAnswer(invocation ->
+        when(proveedores.findAllByOrderByNombreAsc()).thenReturn(List.of(PRINCIPAL));
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(PRINCIPAL));
+        when(productRepository.findByProveedorIdAndCodeIsNotNull(1L)).thenAnswer(invocation ->
                 productos.stream().filter(producto -> producto.getCode() != null).toList());
         when(productRepository.findAll()).thenAnswer(invocation -> List.copyOf(productos));
-        when(productRepository.findByCodeIgnoreCase(anyString())).thenAnswer(invocation -> {
-            String codigo = invocation.getArgument(0);
+        org.mockito.Mockito.lenient().when(productRepository.findByProveedorIdAndCodeIgnoreCase(any(), anyString())).thenAnswer(invocation -> {
+            String codigo = invocation.getArgument(1);
             return productos.stream()
                     .filter(producto -> producto.getCode() != null && producto.getCode().equalsIgnoreCase(codigo.trim()))
                     .findFirst();
@@ -88,17 +96,22 @@ class SincronizacionDePreciosServiceImplTest {
     }
 
     private SincronizacionDePreciosServiceImpl servicio() {
+        var principal = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla(URL).build();
+        when(proveedores.findAllByOrderByNombreAsc()).thenReturn(List.of(principal));
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(principal));
         return servicioConUrl(URL);
     }
 
     private SincronizacionDePreciosServiceImpl servicioConUrl(String url) {
         return new SincronizacionDePreciosServiceImpl(
-                productRepository, descarga, new PropiedadesDePlanillaDePrecios(url, VIGENCIA), reloj);
+                productRepository, descarga, new PropiedadesDePlanillaDePrecios(url, VIGENCIA), reloj, proveedores,
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction());
     }
 
     private Product producto(long id, String codigo, String precio) {
         Product producto = Product.builder()
                 .id(id)
+                .proveedor(PRINCIPAL)
                 .code(codigo)
                 .category(PIZZAS)
                 .name("Producto " + id)
@@ -126,7 +139,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,\"$ 8.500,00\"\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("8500.00");
         assertThat(respuesta.actualizados()).isEqualTo(1);
@@ -138,7 +151,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\n  piz-01  ,9000\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("9000.00");
         assertThat(respuesta.actualizados()).isEqualTo(1);
@@ -150,7 +163,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,8.000\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
         assertThat(respuesta.actualizados()).isZero();
@@ -162,7 +175,7 @@ class SincronizacionDePreciosServiceImplTest {
         producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nZZZ-9,100\nPIZ-01,8000\nAAA-1,200\nMMM-5,300\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(respuesta.codigosSinProducto()).containsExactly("ZZZ-9", "AAA-1", "MMM-5");
     }
@@ -172,7 +185,7 @@ class SincronizacionDePreciosServiceImplTest {
         producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,8000\n,9000\n   ,9500\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(respuesta.filasInvalidas()).containsExactly(3, 4);
     }
@@ -182,7 +195,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,consultar\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
         assertThat(respuesta.filasInvalidas()).containsExactly(2);
@@ -196,7 +209,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product fugazza = producto(2, "PIZ-02", "8500.00");
         planilla("codigo,precio\nPIZ-01,\nPIZ-02,-100\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
         assertThat(fugazza.getPrice()).isEqualByComparingTo("8500.00");
@@ -208,7 +221,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,9000\npiz-01,9999\nPIZ-01 ,1\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("9000.00");
         assertThat(respuesta.actualizados()).isEqualTo(1);
@@ -222,7 +235,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(3, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,9000\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(sinCodigo.getPrice()).isEqualByComparingTo("1000.00");
         assertThat(otro.getPrice()).isEqualByComparingTo("2000.00");
@@ -236,7 +249,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,9000\n");
 
-        servicio().sincronizar();
+        servicio().sincronizar(1L);
 
         assertThat(muzza.getVariants()).hasSize(1);
         assertThat(muzza.getVariants().get(0).getPrice()).isEqualByComparingTo("800.00");
@@ -259,9 +272,9 @@ class SincronizacionDePreciosServiceImplTest {
                 Especial,ESP-01,a confirmar
                 """);
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
-        assertThat(respuesta).isEqualTo(new SincronizacionDePreciosResponse(
+        assertThat(respuesta).isEqualTo(new SincronizacionDePreciosResponse(1L, "Principal",
                 1, 1, List.of("CAL-01"), List.of(5, 6, 7)));
         assertThat(especial.getPrice()).isEqualByComparingTo("7000.00");
     }
@@ -271,9 +284,9 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("Producto,codigo,precio\r\n\"Muzzarella\r\ngrande, con aceitunas\",PIZ-01,\"1.234,50\"\r\n");
 
-        servicio().sincronizar();
+        servicio().sincronizar(1L);
 
-        assertThat(muzza.getPrice()).isEqualByComparingTo("1234.50");
+        assertThat(muzza.getPrice()).isEqualByComparingTo("1235.00");
     }
 
     @Test
@@ -281,7 +294,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("  CÓDIGO , PRECIO \nPIZ-01,9000\n");
 
-        servicio().sincronizar();
+        servicio().sincronizar(1L);
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("9000.00");
     }
@@ -291,7 +304,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("Precio,Producto,Notas,Código,Stock\n9000,Muzzarella,la de siempre,PIZ-01,10\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("9000.00");
         assertThat(respuesta.filasInvalidas()).isEmpty();
@@ -302,10 +315,10 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
-        assertThat(respuesta).isEqualTo(new SincronizacionDePreciosResponse(0, 0, List.of(), List.of()));
+        assertThat(respuesta).isEqualTo(new SincronizacionDePreciosResponse(1L, "Principal", 0, 0, List.of(), List.of()));
     }
 
     @Test
@@ -313,7 +326,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("codigo,importe\nPIZ-01,9000\n");
 
-        assertThatThrownBy(() -> servicio().sincronizar()).isInstanceOf(PlanillaDePreciosException.class);
+        assertThatThrownBy(() -> servicio().sincronizar(1L)).isInstanceOf(PlanillaDePreciosException.class);
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
     }
 
@@ -322,7 +335,7 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         planilla("producto,precio\nPIZ-01,9000\n");
 
-        assertThatThrownBy(() -> servicio().sincronizar()).isInstanceOf(PlanillaDePreciosException.class);
+        assertThatThrownBy(() -> servicio().sincronizar(1L)).isInstanceOf(PlanillaDePreciosException.class);
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
     }
 
@@ -330,7 +343,7 @@ class SincronizacionDePreciosServiceImplTest {
     void fallaSiLaPlanillaEstaVacia() {
         planilla("");
 
-        assertThatThrownBy(() -> servicio().sincronizar()).isInstanceOf(PlanillaDePreciosException.class);
+        assertThatThrownBy(() -> servicio().sincronizar(1L)).isInstanceOf(PlanillaDePreciosException.class);
     }
 
     @Test
@@ -338,22 +351,38 @@ class SincronizacionDePreciosServiceImplTest {
         Product muzza = producto(1, "PIZ-01", "8000.00");
         when(descarga.descargar(URL)).thenThrow(PlanillaDePreciosException.class);
 
-        assertThatThrownBy(() -> servicio().sincronizar()).isInstanceOf(PlanillaDePreciosException.class);
+        assertThatThrownBy(() -> servicio().sincronizar(1L)).isInstanceOf(PlanillaDePreciosException.class);
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
     }
 
     @Test
-    void laSincronizacionEsTransaccionalParaQueSeaTodoONada() throws NoSuchMethodException {
-        Method sincronizar = SincronizacionDePreciosServiceImpl.class.getMethod("sincronizar");
+    void laDescargaCorreFueraDeLaTransaccionYLaEscrituraSeEjecutaEnTransaccion() throws NoSuchMethodException {
+        Method sincronizar = SincronizacionDePreciosServiceImpl.class.getMethod("sincronizar", Long.class);
+        if (sincronizar.isAnnotationPresent(Transactional.class)) {
+            assertThat(sincronizar.getAnnotation(Transactional.class).propagation())
+                    .isEqualTo(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED);
+        }
+        if (SincronizacionDePreciosServiceImpl.class.isAnnotationPresent(Transactional.class)) {
+            assertThat(SincronizacionDePreciosServiceImpl.class.getAnnotation(Transactional.class).propagation())
+                    .isEqualTo(org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED);
+        }
+        var tx = org.mockito.Mockito.mock(org.springframework.transaction.support.TransactionOperations.class);
+        when(tx.execute(any())).thenAnswer(llamada -> {
+            org.springframework.transaction.support.TransactionCallback<?> accion = llamada.getArgument(0);
+            return accion.doInTransaction(new org.springframework.transaction.support.SimpleTransactionStatus());
+        });
+        var principal = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla(URL).build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(principal));
+        producto(1, "PIZ-01", "8000.00");
+        planilla("codigo,precio\nPIZ-01,9000\n");
+        var servicio = new SincronizacionDePreciosServiceImpl(
+                productRepository, descarga, new PropiedadesDePlanillaDePrecios(URL, VIGENCIA), reloj, proveedores, tx);
 
-        boolean transaccional = sincronizar.isAnnotationPresent(Transactional.class)
-                || SincronizacionDePreciosServiceImpl.class.isAnnotationPresent(Transactional.class);
+        servicio.sincronizar(1L);
 
-        assertThat(transaccional).isTrue();
-        Transactional anotacion = sincronizar.isAnnotationPresent(Transactional.class)
-                ? sincronizar.getAnnotation(Transactional.class)
-                : SincronizacionDePreciosServiceImpl.class.getAnnotation(Transactional.class);
-        assertThat(anotacion.readOnly()).isFalse();
+        org.mockito.InOrder orden = org.mockito.Mockito.inOrder(descarga, tx);
+        orden.verify(descarga).descargar(URL);
+        orden.verify(tx).execute(any());
     }
 
     @ParameterizedTest
@@ -362,7 +391,7 @@ class SincronizacionDePreciosServiceImplTest {
     void sinUrlConfiguradaSincronizarFallaConPlanillaNoConfiguradaYNoDescargaNada(String url) {
         Product muzza = producto(1, "PIZ-01", "8000.00");
 
-        assertThatThrownBy(() -> servicioConUrl(url).sincronizar())
+        assertThatThrownBy(() -> servicioConUrl(url).sincronizar(1L))
                 .isInstanceOf(PlanillaNoConfiguradaException.class);
         verify(descarga, never()).descargar(any());
         assertThat(muzza.getPrice()).isEqualByComparingTo("8000.00");
@@ -543,7 +572,7 @@ class SincronizacionDePreciosServiceImplTest {
         producto(2, "PIZ-02", "8500.00");
         planilla("codigo,precio\nPIZ-01,9000\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(respuesta.actualizados()).isEqualTo(1);
         assertThat(respuesta.sinCambios()).isZero();
@@ -556,22 +585,120 @@ class SincronizacionDePreciosServiceImplTest {
         producto(1, "PIZ-01", "8000.00");
         planilla("codigo,precio\nPIZ-01,9000\n,\n  ,  \nZZZ-1,consultar\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
         assertThat(respuesta.filasInvalidas()).containsExactly(5);
         assertThat(respuesta.actualizados()).isEqualTo(1);
     }
 
     @Test
-    void unPrecioQueNoEntraEnLaColumnaHaceInvalidaLaFilaYElMaximoExactoVale() {
+    void rechazaElDesbordeDespuesDeRedondearComoEnElExcel() {
         Product grande = producto(1, "PIZ-01", "8000.00");
         Product enElBorde = producto(2, "PIZ-02", "8000.00");
-        planilla("codigo,precio\nPIZ-01,\"100.000.000,00\"\nPIZ-02,\"99.999.999,99\"\n");
+        planilla("codigo,precio\nPIZ-01,\"99.999.999,99\"\nPIZ-02,\"99.999.999,49\"\nPIZ-03,\"100.000.000,00\"\n");
 
-        SincronizacionDePreciosResponse respuesta = servicio().sincronizar();
+        SincronizacionDePreciosResponse respuesta = servicio().sincronizar(1L).getFirst();
 
-        assertThat(respuesta.filasInvalidas()).containsExactly(2);
+        assertThat(respuesta.filasInvalidas()).containsExactly(2, 4);
         assertThat(grande.getPrice()).isEqualByComparingTo("8000.00");
-        assertThat(enElBorde.getPrice()).isEqualByComparingTo("99999999.99");
+        assertThat(enElBorde.getPrice()).isEqualByComparingTo("99999999.00");
+    }
+
+    @Test
+    void alVencerSinVariableRegistraElErrorYActualizaLaSiguientePlanilla() {
+        var norte = Proveedor.builder().id(2L).nombre("Norte").urlDePlanilla("https://norte.test/p").build();
+        var sur = Proveedor.builder().id(3L).nombre("Sur").urlDePlanilla("https://sur.test/p").build();
+        var a = producto(10L, "ABC", "100");
+        var b = producto(11L, "ABC", "200");
+        a.setProveedor(norte);
+        b.setProveedor(sur);
+        when(proveedores.findAllByOrderByNombreAsc()).thenReturn(List.of(norte, sur));
+        when(descarga.descargar(norte.getUrlDePlanilla())).thenThrow(new IllegalStateException("Sin conexión"));
+        when(descarga.descargar(sur.getUrlDePlanilla())).thenReturn("codigo,precio\nABC,350\n");
+        when(productRepository.findByProveedorIdAndCodeIsNotNull(3L)).thenReturn(List.of(b));
+        var servicio = new SincronizacionDePreciosServiceImpl(productRepository, descarga,
+                new PropiedadesDePlanillaDePrecios(null, VIGENCIA), reloj, proveedores,
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction());
+
+        servicio.sincronizarSiVencio();
+
+        verify(descarga).descargar(norte.getUrlDePlanilla());
+        verify(descarga).descargar(sur.getUrlDePlanilla());
+        assertThat(registro.list).extracting(ILoggingEvent::getLevel).containsAnyOf(Level.WARN, Level.ERROR);
+        assertThat(a.getPrice()).isEqualByComparingTo("100");
+        assertThat(b.getPrice()).isEqualByComparingTo("350");
+    }
+
+    @Test
+    void alBorrarLaPlanillaDelPrincipalNoUsaLaVariableComoRespaldo() {
+        assertThatThrownBy(() -> servicioConUrl(URL).sincronizar(1L))
+                .isInstanceOf(com.catalogo.api.exception.ProveedorSinPlanillaException.class);
+        verify(descarga, never()).descargar(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void unaSincronizacionManualNoSeSuperponeConOtraManualONacidaPorVencimiento(boolean automatica)
+            throws Exception {
+        var servicio = servicio();
+        var primera = new java.util.concurrent.CountDownLatch(1);
+        var segunda = new java.util.concurrent.CountDownLatch(1);
+        var liberar = new java.util.concurrent.CountDownLatch(1);
+        when(descarga.descargar(URL)).thenAnswer(llamada -> {
+            primera.countDown();
+            liberar.await(5, TimeUnit.SECONDS);
+            return "codigo,precio\nABC,100\n";
+        }).thenAnswer(llamada -> {
+            segunda.countDown();
+            return "codigo,precio\nABC,200\n";
+        });
+        try (var tareas = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var inicio = tareas.submit(() -> {
+                if (automatica) {
+                    servicio.sincronizarSiVencio();
+                } else {
+                    servicio.sincronizar(1L);
+                }
+            });
+            try {
+                assertThat(primera.await(2, TimeUnit.SECONDS)).isTrue();
+                var intento = new java.util.concurrent.CountDownLatch(1);
+                tareas.submit(() -> {
+                    intento.countDown();
+                    return servicio.sincronizar(1L);
+                });
+                assertThat(intento.await(2, TimeUnit.SECONDS)).isTrue();
+                assertThat(segunda.await(500, TimeUnit.MILLISECONDS)).isFalse();
+            } finally {
+                liberar.countDown();
+                inicio.get(3, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    void alArrancarCopiaLaUrlSiElProveedorInicialNoTienePlanilla() throws NoSuchMethodException {
+        var escucha = SincronizacionDePreciosServiceImpl.class
+                .getMethod("copiarPlanillaInicial")
+                .getAnnotation(org.springframework.context.event.EventListener.class);
+        assertThat(escucha).isNotNull();
+        assertThat(escucha.value()).containsExactly(org.springframework.boot.context.event.ApplicationReadyEvent.class);
+
+        var inicial = Proveedor.builder().id(1L).nombre("Principal").build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(inicial));
+
+        servicioConUrl(URL).copiarPlanillaInicial();
+
+        assertThat(inicial.getUrlDePlanilla()).isEqualTo(URL);
+    }
+
+    @Test
+    void alArrancarNoPisaLaPlanillaSiElProveedorInicialYaTieneUna() {
+        var inicial = Proveedor.builder().id(1L).nombre("Principal").urlDePlanilla("https://propia.test/lista").build();
+        when(proveedores.findById(1L)).thenReturn(java.util.Optional.of(inicial));
+
+        servicioConUrl(URL).copiarPlanillaInicial();
+
+        assertThat(inicial.getUrlDePlanilla()).isEqualTo("https://propia.test/lista");
     }
 }

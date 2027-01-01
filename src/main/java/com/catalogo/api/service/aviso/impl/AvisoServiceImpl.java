@@ -78,7 +78,8 @@ public class AvisoServiceImpl implements AvisoService {
 
     private void enviar(String texto, Long numero) {
         String formulario = "chat_id=" + URLEncoder.encode(chat, StandardCharsets.UTF_8)
-                + "&text=" + URLEncoder.encode(texto, StandardCharsets.UTF_8);
+                + "&text=" + URLEncoder.encode(texto, StandardCharsets.UTF_8)
+                + "&link_preview_options=" + URLEncoder.encode("{\"is_disabled\":true}", StandardCharsets.UTF_8);
         HttpRequest pedido = HttpRequest.newBuilder(URI.create(api + "/bot" + token + "/sendMessage"))
                 .timeout(TIEMPO_MAXIMO)
                 .header("Content-Type", "application/x-www-form-urlencoded")

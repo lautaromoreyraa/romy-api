@@ -10,7 +10,7 @@ public record PedidoPublicoResponse(
         Long numero,
         EstadoDePedido estado,
         FormaDeEntrega formaDeEntrega,
-        List<LineaDePedidoResponse> lineas,
+        List<LineaDePedidoPublicaResponse> lineas,
         BigDecimal costoDeEnvio,
         BigDecimal total,
         String linkDePago,

@@ -39,7 +39,7 @@ class DescargaDePlanillaServiceImplTest {
         });
         servidor.setExecutor(hilos);
         servidor.start();
-        descarga = new DescargaDePlanillaServiceImpl();
+        descarga = new DescargaDePlanillaServiceImpl(direccion -> true);
     }
 
     @AfterEach
@@ -213,5 +213,18 @@ class DescargaDePlanillaServiceImplTest {
         Duration demora = Duration.ofNanos(System.nanoTime() - inicio);
 
         assertThat(demora).isLessThan(Duration.ofSeconds(9));
+    }
+
+    @Test
+    void laReglaDeProduccionNoDescargaDeUnaDireccionLocal() {
+        java.util.concurrent.atomic.AtomicInteger pedidos = new java.util.concurrent.atomic.AtomicInteger();
+        responder("/planilla.csv", intercambio -> {
+            pedidos.incrementAndGet();
+            enviar(intercambio, 200, "Código,Precio\nA,1\n".getBytes(StandardCharsets.UTF_8));
+        });
+
+        assertThatThrownBy(() -> new DescargaDePlanillaServiceImpl().descargar(url("/planilla.csv")))
+                .isInstanceOf(PlanillaDePreciosException.class);
+        assertThat(pedidos.get()).isZero();
     }
 }

@@ -33,7 +33,7 @@ class TelefonoUtilPropiedadesTest {
     @Provide
     Arbitrary<Celular> celulares() {
         return Arbitraries.of(
-                new Celular("362", "4123456"),
+                new Celular("362", "4632790"),
                 new Celular("362", "4582937"),
                 new Celular("362", "5491736"),
                 new Celular("362", "4987123"),
@@ -63,12 +63,12 @@ class TelefonoUtilPropiedadesTest {
     }
 
     @Provide
-    Arbitrary<Celular> escalerasDeSiete() {
+    Arbitrary<Celular> escalerasDeSeis() {
         Arbitrary<String> escalera = Arbitraries.of(
-                "1234567", "2345678", "3456789", "9876543", "8765432", "7654321");
+                "012345", "123456", "234567", "345678", "456789", "987654", "876543", "765432", "654321", "543210");
         Arbitrary<String> comienzo = Arbitraries.of("5", "4");
         return Combinators.combine(comienzo, escalera)
-                .as((inicio, digitos) -> new Celular("11", inicio + digitos));
+                .as((inicio, digitos) -> new Celular("362", inicio + digitos));
     }
 
     @Provide
@@ -96,13 +96,13 @@ class TelefonoUtilPropiedadesTest {
     }
 
     @Property(tries = 1000)
-    void todoResultadoNoTerminaEnSeisDigitosIgualesNiEnUnaEscaleraDeSiete(
+    void todoResultadoNoTerminaEnSeisDigitosIgualesNiEnUnaEscaleraDeSeis(
             @ForAll("textosCualesquiera") String texto) {
         Optional<String> normalizado = TelefonoUtil.normalizar(texto);
 
         normalizado.ifPresent(telefono -> {
             assertThat(telefono).doesNotMatch(".*(\\d)\\1{5}");
-            assertThat(List.of("1234567", "2345678", "3456789", "9876543", "8765432", "7654321"))
+            assertThat(List.of("012345", "123456", "234567", "345678", "456789", "987654", "876543", "765432", "654321", "543210"))
                     .noneMatch(telefono::endsWith);
         });
     }
@@ -126,8 +126,8 @@ class TelefonoUtilPropiedadesTest {
     }
 
     @Property(tries = 300)
-    void unaEscaleraDeSieteDigitosDaVacioEscritaComoSeaQueSeEscriba(
-            @ForAll("escalerasDeSiete") Celular escalera,
+    void unaEscaleraDeSeisDigitosDaVacioEscritaComoSeaQueSeEscriba(
+            @ForAll("escalerasDeSeis") Celular escalera,
             @ForAll("formatos") BiFunction<String, String, String> formato) {
         String escrito = formato.apply(escalera.caracteristica(), escalera.numero());
 

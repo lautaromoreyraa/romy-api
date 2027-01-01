@@ -10,4 +10,6 @@ public interface MercadoPagoService {
     PreferenciaDePago crearPreferencia(Pedido pedido);
 
     Optional<PagoConsultado> consultarPago(String pagoId);
+
+    void vencerPreferencia(String preferenciaId);
 }

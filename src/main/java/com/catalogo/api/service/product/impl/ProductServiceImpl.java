@@ -1,44 +1,80 @@
 package com.catalogo.api.service.product.impl;
 
+import com.catalogo.api.domain.BusinessConfig;
+import com.catalogo.api.domain.Category;
+import com.catalogo.api.domain.Product;
+import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.dto.request.ProductRequest;
 import com.catalogo.api.dto.request.ProductVariantRequest;
 import com.catalogo.api.dto.response.AdminProductResponse;
 import com.catalogo.api.dto.response.ProductResponse;
-import com.catalogo.api.domain.Category;
-import com.catalogo.api.domain.Product;
-import com.catalogo.api.domain.ProductVariant;
+import com.catalogo.api.exception.CampoInvalidoException;
 import com.catalogo.api.exception.ConflictException;
 import com.catalogo.api.exception.InvalidReferenceException;
 import com.catalogo.api.exception.ResourceNotFoundException;
 import com.catalogo.api.mapper.product.ProductMapper;
+import com.catalogo.api.repository.BusinessConfigRepository;
 import com.catalogo.api.repository.CategoryRepository;
 import com.catalogo.api.repository.ProductRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.precio.SincronizacionDePreciosService;
 import com.catalogo.api.service.product.ProductService;
+import com.catalogo.api.util.PrecioPublicoUtil;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@RequiredArgsConstructor
 public class ProductServiceImpl implements ProductService {
+
+    private static final long PROVEEDOR_PRINCIPAL = 1L;
+    private static final BigDecimal PRECIO_MAXIMO = new BigDecimal("99999999.99");
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
     private final SincronizacionDePreciosService sincronizacionDePreciosService;
+    private final ProveedorRepository proveedores;
+    private final BusinessConfigRepository businessConfigRepository;
+
+    @Autowired
+    public ProductServiceImpl(
+            ProductRepository productRepository,
+            CategoryRepository categoryRepository,
+            ProductMapper productMapper,
+            SincronizacionDePreciosService sincronizacionDePreciosService,
+            ProveedorRepository proveedores,
+            BusinessConfigRepository businessConfigRepository) {
+        this.productRepository = productRepository;
+        this.categoryRepository = categoryRepository;
+        this.productMapper = productMapper;
+        this.sincronizacionDePreciosService = sincronizacionDePreciosService;
+        this.proveedores = proveedores;
+        this.businessConfigRepository = businessConfigRepository;
+    }
+
+    public ProductServiceImpl(
+            ProductRepository productRepository,
+            CategoryRepository categoryRepository,
+            ProductMapper productMapper,
+            SincronizacionDePreciosService sincronizacionDePreciosService,
+            ProveedorRepository proveedores) {
+        this(productRepository, categoryRepository, productMapper, sincronizacionDePreciosService, proveedores, null);
+    }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProductResponse> getProducts(Long categoryId) {
         sincronizacionDePreciosService.sincronizarSiVencio();
         return productRepository.findActiveWithVariants(categoryId).stream()
-                .map(productMapper::toResponse)
+                .map(this::aRespuestaPublica)
                 .toList();
     }
 
@@ -49,7 +85,7 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findActiveByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
-        return productMapper.toResponse(product);
+        return aRespuestaPublica(product);
     }
 
     @Override
@@ -64,18 +100,21 @@ public class ProductServiceImpl implements ProductService {
     @Transactional
     public AdminProductResponse createProduct(ProductRequest request) {
         String code = normalizarCodigo(request.code());
-        exigirCodigoLibre(code, null);
+        Proveedor proveedor = resolverProveedor(request.proveedorId());
+        exigirCodigoLibre(request.proveedorId(), code, null);
         Category category = requireCategory(request.categoryId());
 
         int nextOrder = productRepository.findMaxDisplayOrderByCategoryId(category.getId()) + 1;
 
         Product product = Product.builder()
+                .proveedor(proveedor)
                 .code(code)
                 .category(category)
                 .name(request.name())
                 .description(request.description())
                 .imageUrl(request.imageUrl())
                 .price(request.price())
+                .precioEditadoAMano(false)
                 .active(request.active())
                 .sinStock(Boolean.TRUE.equals(request.sinStock()))
                 .displayOrder(nextOrder)
@@ -83,7 +122,9 @@ public class ProductServiceImpl implements ProductService {
 
         reconcileVariants(product, request.variants());
 
-        return productMapper.toAdminResponse(productRepository.save(product));
+        Product guardado = productRepository.save(product);
+        productRepository.flush();
+        return productMapper.toAdminResponse(guardado);
     }
 
     @Override
@@ -92,10 +133,20 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
 
+        if (request.version() != null && !request.version().equals(product.getVersion())) {
+            throw new ConflictException("El producto cambió mientras lo editabas");
+        }
+
         String code = normalizarCodigo(request.code());
-        exigirCodigoLibre(code, product.getId());
+        Proveedor proveedor = resolverProveedor(request.proveedorId());
+        exigirCodigoLibre(request.proveedorId(), code, product.getId());
         Category category = requireCategory(request.categoryId());
 
+        if (product.getPrice() == null || product.getPrice().compareTo(request.price()) != 0) {
+            product.setPrecioEditadoAMano(true);
+        }
+
+        product.setProveedor(proveedor);
         product.setCode(code);
         product.setCategory(category);
         product.setName(request.name());
@@ -109,6 +160,7 @@ public class ProductServiceImpl implements ProductService {
 
         reconcileVariants(product, request.variants());
 
+        productRepository.flush();
         return productMapper.toAdminResponse(product);
     }
 
@@ -126,7 +178,36 @@ public class ProductServiceImpl implements ProductService {
         Product product = productRepository.findByIdWithVariants(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
         product.setSinStock(sinStock);
+        productRepository.flush();
         return productMapper.toAdminResponse(product);
+    }
+
+    @Override
+    @Transactional
+    public AdminProductResponse volverAlPrecioCalculado(Long id) {
+        Product product = productRepository.findByIdWithVariants(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + id));
+        if (product.getCosto() == null) {
+            throw new CampoInvalidoException("costo", "El producto no tiene un costo registrado para calcular el precio.");
+        }
+        BigDecimal margen = businessConfigRepository == null
+                ? BigDecimal.ZERO
+                : businessConfigRepository.findFirstByOrderByIdAsc()
+                        .map(BusinessConfig::getMargenPorcentaje)
+                        .orElse(BigDecimal.ZERO);
+        BigDecimal precio = PrecioPublicoUtil.calcular(product.getCosto(), margen);
+        if (precio.compareTo(PRECIO_MAXIMO) > 0) {
+            throw new CampoInvalidoException("price",
+                    "El precio calculado para " + product.getName() + " supera el máximo permitido.");
+        }
+        product.setPrice(precio);
+        product.setPrecioEditadoAMano(false);
+        productRepository.flush();
+        return productMapper.toAdminResponse(product);
+    }
+
+    private ProductResponse aRespuestaPublica(Product product) {
+        return productMapper.toResponse(product, product.getVariants().stream().filter(ProductVariant::isActive).toList());
     }
 
     private static String normalizarCodigo(String code) {
@@ -136,11 +217,21 @@ public class ProductServiceImpl implements ProductService {
         return code.strip();
     }
 
-    private void exigirCodigoLibre(String code, Long productoActual) {
+    private Proveedor resolverProveedor(Long id) {
+        if (id == null) {
+            return proveedores.getReferenceById(PROVEEDOR_PRINCIPAL);
+        }
+        return proveedores.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Proveedor inexistente: " + id));
+    }
+
+    private void exigirCodigoLibre(Long proveedorId, String code, Long productoActual) {
         if (code == null) {
             return;
         }
-        productRepository.findByCodeIgnoreCase(code)
+        var existente = productRepository.findByProveedorIdAndCodeIgnoreCase(
+                proveedorId == null ? PROVEEDOR_PRINCIPAL : proveedorId, code);
+        existente
                 .filter(otro -> !otro.getId().equals(productoActual))
                 .ifPresent(otro -> {
                     throw new ConflictException("El código " + code + " ya lo tiene otro producto");

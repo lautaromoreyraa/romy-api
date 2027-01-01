@@ -24,6 +24,12 @@ class ConfiguracionDelLoginTest {
     }
 
     @Test
+    void losHostnamesQueAceptaTurnstileSalenDeSuVariableConLocalhostParaDesarrollo() throws IOException {
+        assertThat(String.valueOf(propiedad("application.yml", "app.turnstile.hostnames")))
+                .isEqualTo("${TURNSTILE_HOSTNAMES:localhost}");
+    }
+
+    @Test
     void enDesarrolloTurnstileUsaLaClaveDePruebaQueSiempreAprueba() throws IOException {
         assertThat(String.valueOf(propiedad("application-dev.yml", "app.turnstile.secret")))
                 .isEqualTo("1x0000000000000000000000000000000AA");

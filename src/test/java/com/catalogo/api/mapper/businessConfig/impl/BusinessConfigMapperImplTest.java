@@ -88,4 +88,11 @@ class BusinessConfigMapperImplTest {
         assertThat(mapper.toResponse(config).horarios()).isNull();
         assertThat(mapper.toResponse(config).preciosActualizadosEn()).isNull();
     }
+
+    @Test
+    void ambasRespuestasCopianLaMonedaQueEntregaElServicio() {
+        var negocio = BusinessConfig.builder().currency("USD").build();
+        assertThat(mapper.toResponse(negocio).currency()).isEqualTo("USD");
+        assertThat(mapper.toAdminResponse(negocio).currency()).isEqualTo("USD");
+    }
 }

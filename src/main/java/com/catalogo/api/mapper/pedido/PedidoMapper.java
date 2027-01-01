@@ -7,9 +7,9 @@ import com.catalogo.api.dto.response.PedidoResumenResponse;
 
 public interface PedidoMapper {
 
-    PedidoPublicoResponse toPublicoResponse(Pedido pedido);
+    PedidoPublicoResponse toPublicoResponse(Pedido pedido, String linkDePago);
 
     PedidoResumenResponse toResumenResponse(Pedido pedido);
 
-    PedidoAdminResponse toAdminResponse(Pedido pedido);
+    PedidoAdminResponse toAdminResponse(Pedido pedido, String linkDePago);
 }

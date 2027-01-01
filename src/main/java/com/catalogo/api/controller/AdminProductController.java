@@ -46,6 +46,11 @@ public class AdminProductController {
         return productService.cambiarSinStock(id, request.sinStock());
     }
 
+    @PostMapping("/{id}/precio-calculado")
+    public AdminProductResponse volverAlPrecioCalculado(@PathVariable Long id) {
+        return productService.volverAlPrecioCalculado(id);
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProduct(@PathVariable Long id) {

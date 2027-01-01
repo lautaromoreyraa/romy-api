@@ -26,7 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import com.catalogo.api.fixture.FixtureDeMysql;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.jwt.JwtService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 @Import(FixtureDeMysql.class)
 @SpringBootTest(properties = {
+        "app.cors.allowed-origins=https://tienda.test,https://administracion.tienda.test",
         "app.jwt.secret=integration-test-secret-key-at-least-32-bytes-long",
         "app.jwt.expiration-hours=8",
         "app.admin.username=admin",
@@ -63,6 +65,9 @@ class AdminSecurityIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JwtService jwtService;
+
     @BeforeEach
     void ensureBusinessConfigExists() {
         if (businessConfigRepository.count() == 0) {
@@ -76,12 +81,12 @@ class AdminSecurityIntegrationTest {
     }
 
     @Test
-    void corsPreflight_isAllowed_forAProtectedAdminEndpoint() throws Exception {
+    void aceptaElOrigenDelPanelEnLaAdministracion() throws Exception {
         mockMvc.perform(options("/api/admin/business-config")
-                        .header("Origin", "http://localhost:5173")
+                        .header("Origin", "https://administracion.tienda.test")
                         .header("Access-Control-Request-Method", "PUT"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://administracion.tienda.test"));
     }
 
     @Test
@@ -122,7 +127,7 @@ class AdminSecurityIntegrationTest {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(loginResult.getResponse().getContentAsString());
-        String token = body.get("token").asText();
+        String token = body.get("token").asString();
 
         mockMvc.perform(put("/api/admin/business-config")
                         .header("Authorization", "Bearer " + token)
@@ -130,6 +135,18 @@ class AdminSecurityIntegrationTest {
                         .content(validBusinessConfigBody("Actualizado con token real")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Actualizado con token real"));
+    }
+
+    @Test
+    void unTokenBienFirmadoParaOtroUsuarioQueElDelPanelDevuelve401() throws Exception {
+        String deOtroUsuario = jwtService.issueToken("usuario-anterior", false).token();
+
+        mockMvc.perform(put("/api/admin/business-config")
+                        .header("Authorization", "Bearer " + deOtroUsuario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBusinessConfigBody("Con el token de otro usuario")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Unauthorized"));
     }
 
     @Test
@@ -303,7 +320,7 @@ class AdminSecurityIntegrationTest {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(loginResult.getResponse().getContentAsString());
-        return body.get("token").asText();
+        return body.get("token").asString();
     }
 
     private String validBusinessConfigBody(String name) {
@@ -315,5 +332,25 @@ class AdminSecurityIntegrationTest {
                   "currency": "ARS",
                   "margenPorcentaje": 0
                 }""".formatted(name);
+    }
+
+    @Test
+    void rechazaElOrigenPublicoEnElLoginYLasRutasProtegidas() throws Exception {
+        for (String ruta : java.util.List.of("/api/admin/login", "/api/admin/products")) {
+            mockMvc.perform(options(ruta).header("Origin", "https://tienda.test")
+                            .header("Access-Control-Request-Method", "POST"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+    }
+
+    @Test
+    void elCatalogoAceptaAmbosOrigenesConfigurados() throws Exception {
+        for (String origen : java.util.List.of("https://tienda.test", "https://administracion.tienda.test")) {
+            mockMvc.perform(options("/api/products").header("Origin", origen)
+                            .header("Access-Control-Request-Method", "GET"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", origen));
+        }
     }
 }

@@ -1,7 +1,10 @@
 package com.catalogo.api.service.foto.impl;
 
+import com.catalogo.api.dto.response.FirmaDeSubidaResponse;
+import com.catalogo.api.exception.CloudinaryNoConfiguradoException;
 import com.catalogo.api.service.foto.SubidaACloudinaryService;
 import com.catalogo.api.util.CloudinaryUtil;
+import com.catalogo.api.util.DireccionPublicaUtil;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -20,6 +23,7 @@ import org.springframework.stereotype.Service;
 public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
 
     private static final Duration TIEMPO_MAXIMO = Duration.ofSeconds(30);
+    private static final String FORMATOS_PERMITIDOS = "jpg,jpeg,png,webp";
 
     private final String nube;
     private final String claveApi;
@@ -47,8 +51,30 @@ public class SubidaACloudinaryServiceImpl implements SubidaACloudinaryService {
     }
 
     @Override
+    public FirmaDeSubidaResponse firmaDeSubida() {
+        if (!configurada()) {
+            throw new CloudinaryNoConfiguradoException();
+        }
+        long timestamp = reloj.instant().getEpochSecond();
+        Map<String, String> parametros = Map.of(
+                "allowed_formats", FORMATOS_PERMITIDOS,
+                "folder", carpeta,
+                "timestamp", String.valueOf(timestamp));
+        String firma = CloudinaryUtil.firmar(parametros, secretoApi);
+        return new FirmaDeSubidaResponse(nube, claveApi, timestamp, carpeta, FORMATOS_PERMITIDOS, firma);
+    }
+
+    @Override
     public String subirDesdeUrl(String url, String publicId) {
+        try {
+            if (!DireccionPublicaUtil.esHttpsPublica(URI.create(url))) {
+                throw new IllegalStateException("No se pudo descargar la foto del proveedor");
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("No se pudo descargar la foto del proveedor");
+        }
         Map<String, String> firmados = new TreeMap<>();
+        firmados.put("allowed_formats", FORMATOS_PERMITIDOS);
         firmados.put("folder", carpeta);
         firmados.put("overwrite", "false");
         firmados.put("public_id", publicId);

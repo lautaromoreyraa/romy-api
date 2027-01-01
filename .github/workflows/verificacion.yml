@@ -27,6 +27,7 @@ jobs:
       - run: ./mvnw -B -ntp verify
 
   dependencias:
+    needs: verificar
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,7 +39,6 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - run: ./mvnw -B -ntp dependency:resolve
       - name: Trivy
         env:
           VERSION: 0.76.2

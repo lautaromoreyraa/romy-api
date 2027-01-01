@@ -2,11 +2,11 @@ package com.catalogo.api.mapper.pedido.impl;
 
 import com.catalogo.api.domain.LineaDePedido;
 import com.catalogo.api.domain.Pedido;
+import com.catalogo.api.dto.response.LineaDePedidoPublicaResponse;
 import com.catalogo.api.dto.response.LineaDePedidoResponse;
 import com.catalogo.api.dto.response.PedidoAdminResponse;
 import com.catalogo.api.dto.response.PedidoPublicoResponse;
 import com.catalogo.api.dto.response.PedidoResumenResponse;
-import com.catalogo.api.enumeration.EstadoDePedido;
 import com.catalogo.api.mapper.pedido.PedidoMapper;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -15,16 +15,15 @@ import org.springframework.stereotype.Component;
 public class PedidoMapperImpl implements PedidoMapper {
 
     @Override
-    public PedidoPublicoResponse toPublicoResponse(Pedido pedido) {
-        String link = pedido.getEstado() == EstadoDePedido.CONFIRMADO ? pedido.getLinkDePago() : null;
+    public PedidoPublicoResponse toPublicoResponse(Pedido pedido, String linkDePago) {
         return new PedidoPublicoResponse(
                 pedido.getNumero(),
                 pedido.getEstado(),
                 pedido.getFormaDeEntrega(),
-                lineas(pedido),
+                pedido.getLineas().stream().map(PedidoMapperImpl::lineaPublica).toList(),
                 pedido.getCostoDeEnvio(),
                 pedido.getTotal(),
-                link,
+                linkDePago,
                 pedido.getVenceEn());
     }
 
@@ -40,7 +39,7 @@ public class PedidoMapperImpl implements PedidoMapper {
     }
 
     @Override
-    public PedidoAdminResponse toAdminResponse(Pedido pedido) {
+    public PedidoAdminResponse toAdminResponse(Pedido pedido, String linkDePago) {
         return new PedidoAdminResponse(
                 pedido.getNumero(),
                 pedido.getIdPublico(),
@@ -55,7 +54,7 @@ public class PedidoMapperImpl implements PedidoMapper {
                 lineas(pedido),
                 pedido.getCostoDeEnvio(),
                 pedido.getTotal(),
-                pedido.getLinkDePago(),
+                linkDePago,
                 pedido.getCreadoEn(),
                 pedido.getConfirmadoEn(),
                 pedido.getVenceEn(),
@@ -73,6 +72,16 @@ public class PedidoMapperImpl implements PedidoMapper {
                 linea.getId(),
                 linea.getProductoId(),
                 linea.getCodigo(),
+                linea.getNombre(),
+                linea.getPrecioUnitario(),
+                linea.getCantidad(),
+                linea.subtotal());
+    }
+
+    private static LineaDePedidoPublicaResponse lineaPublica(LineaDePedido linea) {
+        return new LineaDePedidoPublicaResponse(
+                linea.getId(),
+                linea.getProductoId(),
                 linea.getNombre(),
                 linea.getPrecioUnitario(),
                 linea.getCantidad(),

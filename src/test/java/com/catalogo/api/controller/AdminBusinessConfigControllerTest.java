@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.catalogo.api.dto.request.BusinessConfigUpdateRequest;
+import com.catalogo.api.dto.request.MargenRequest;
 import com.catalogo.api.dto.response.AdminBusinessConfigResponse;
 import com.catalogo.api.service.businessConfig.BusinessConfigService;
 import com.catalogo.api.service.jwt.JwtService;
@@ -43,9 +44,7 @@ class AdminBusinessConfigControllerTest {
             {
               "name": "Tano",
               "logoUrl": "https://res.cloudinary.com/demo/logo.png",
-              "whatsappNumber": "5493624123456",
-              "currency": "ARS",
-              "margenPorcentaje": 40
+              "whatsappNumber": "5493624123456"
             }""";
 
     private static AdminBusinessConfigResponse respuesta(String margen) {
@@ -55,7 +54,7 @@ class AdminBusinessConfigControllerTest {
     }
 
     private static String cuerpoConDireccion(String direccionJson) {
-        return VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": 40, \"direccion\": " + direccionJson);
+        return cuerpoCon("direccion", direccionJson);
     }
 
     @Test
@@ -81,14 +80,10 @@ class AdminBusinessConfigControllerTest {
     }
 
     @Test
-    void updateConfig_returns400_whenCurrencyIsNotThreeUppercaseLetters() throws Exception {
-        String body = VALID_BODY.replace("\"ARS\"", "\"ars\"");
-
-        mockMvc.perform(put("/api/admin/business-config")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.currency").exists());
+    void elPedidoGeneralNoIncluyeMonedaNiMargen() {
+        assertThat(BusinessConfigUpdateRequest.class.getRecordComponents())
+                .extracting(java.lang.reflect.RecordComponent::getName)
+                .doesNotContain("currency", "margenPorcentaje");
     }
 
     @Test
@@ -125,52 +120,37 @@ class AdminBusinessConfigControllerTest {
                 .andExpect(jsonPath("$.margenPorcentaje").value(40));
     }
 
-    @Test
-    void actualizarLePasaElMargenAlServicio() throws Exception {
-        when(businessConfigService.updateConfig(any())).thenReturn(respuesta("12.5"));
-
-        mockMvc.perform(put("/api/admin/business-config")
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "500", "0.01", "499.99", "12.5"})
+    void aceptaMargenesDeCeroAQuinientosEnLaRutaDeMargen(String margen) throws Exception {
+        mockMvc.perform(put("/api/admin/business-config/margen")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": 12.5")))
+                        .content("{\"margenPorcentaje\":" + margen + "}"))
                 .andExpect(status().isOk());
 
-        ArgumentCaptor<BusinessConfigUpdateRequest> pedido = ArgumentCaptor.forClass(BusinessConfigUpdateRequest.class);
-        verify(businessConfigService).updateConfig(pedido.capture());
-        assertThat(pedido.getValue().margenPorcentaje()).isEqualByComparingTo("12.5");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"0", "500", "0.01", "499.99"})
-    void actualizarAceptaUnMargenEntreCeroYQuinientos(String margen) throws Exception {
-        when(businessConfigService.updateConfig(any())).thenReturn(respuesta(margen));
-
-        mockMvc.perform(put("/api/admin/business-config")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": " + margen)))
-                .andExpect(status().isOk());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"-0.01", "-10", "500.01", "1000"})
-    void actualizarRechazaUnMargenFueraDeCeroAQuinientos(String margen) throws Exception {
-        mockMvc.perform(put("/api/admin/business-config")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": " + margen)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.margenPorcentaje").exists());
-
+        ArgumentCaptor<MargenRequest> pedido = ArgumentCaptor.forClass(MargenRequest.class);
+        verify(businessConfigService).actualizarMargen(pedido.capture());
+        assertThat(pedido.getValue().margenPorcentaje()).isEqualByComparingTo(margen);
         verify(businessConfigService, never()).updateConfig(any());
     }
 
-    @Test
-    void actualizarSinMargenDevuelve400() throws Exception {
-        mockMvc.perform(put("/api/admin/business-config")
+    @ParameterizedTest
+    @ValueSource(strings = {"-0.01", "-10", "500.01", "1000", "null"})
+    void rechazaMargenesNulosOFueraDeRango(String margen) throws Exception {
+        mockMvc.perform(put("/api/admin/business-config/margen")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(VALID_BODY.replace(",\n  \"margenPorcentaje\": 40", "")))
+                        .content("{\"margenPorcentaje\":" + margen + "}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.margenPorcentaje").exists());
+    }
 
-        verify(businessConfigService, never()).updateConfig(any());
+    @Test
+    void rechazaLaActualizacionDeMargenSinPorcentaje() throws Exception {
+        mockMvc.perform(put("/api/admin/business-config/margen")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.margenPorcentaje").exists());
     }
 
     @Test
@@ -257,7 +237,7 @@ class AdminBusinessConfigControllerTest {
     }
 
     private static String cuerpoCon(String campo, String valorJson) {
-        return VALID_BODY.replace("\"margenPorcentaje\": 40", "\"margenPorcentaje\": 40, \"" + campo + "\": " + valorJson);
+        return VALID_BODY.replace("}", ", \"" + campo + "\": " + valorJson + "}");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

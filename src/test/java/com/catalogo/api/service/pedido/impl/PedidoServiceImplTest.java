@@ -2,6 +2,7 @@ package com.catalogo.api.service.pedido.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -13,6 +14,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.catalogo.api.domain.Category;
 import com.catalogo.api.domain.LineaDePedido;
 import com.catalogo.api.domain.Pedido;
@@ -39,11 +44,12 @@ import com.catalogo.api.fixture.RelojDePrueba;
 import com.catalogo.api.mapper.pedido.impl.PedidoMapperImpl;
 import com.catalogo.api.repository.PedidoRepository;
 import com.catalogo.api.repository.ProductRepository;
-import com.catalogo.api.service.adminAuth.VerificacionHumanaService;
+import com.catalogo.api.service.verificacionHumana.VerificacionHumanaService;
 import com.catalogo.api.service.aviso.AvisoService;
 import com.catalogo.api.service.mercadoPago.MercadoPagoService;
 import com.catalogo.api.service.mercadoPago.PreferenciaDePago;
 import com.catalogo.api.service.pedido.LimiteDePedidosService;
+import com.catalogo.api.util.TelefonoUtil;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -65,6 +71,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 class PedidoServiceImplTest {
@@ -80,6 +87,7 @@ class PedidoServiceImplTest {
     private static final String ELEGI_DE_LA_LISTA = "Elegí tu dirección de la lista de sugerencias.";
     private static final String FUERA_DE_LA_ZONA = "Por ahora sólo enviamos dentro del Gran Resistencia.";
     private static final String ESCRIBI_LA_DIRECCION = "Escribí la dirección de entrega.";
+    private static final String FUERA_DEL_CATALOGO = "Uno de los productos ya no está en el catálogo.";
 
     @Mock
     private PedidoRepository pedidoRepository;
@@ -99,6 +107,7 @@ class PedidoServiceImplTest {
     @Mock
     private AvisoService avisos;
 
+    private final RelojDePrueba reloj = new RelojDePrueba(AHORA);
     private PedidoServiceImpl servicio;
 
     private static final Category LIBRERIA = Category.builder().id(1L).name("Librería").displayOrder(0).active(true).build();
@@ -106,7 +115,7 @@ class PedidoServiceImplTest {
     @BeforeEach
     void setUp() {
         servicio = new PedidoServiceImpl(pedidoRepository, productRepository, new PedidoMapperImpl(),
-                limiteDePedidos, verificacionHumana, mercadoPago, avisos, new RelojDePrueba(AHORA));
+                limiteDePedidos, verificacionHumana, mercadoPago, avisos, reloj);
         lenient().when(pedidoRepository.save(any(Pedido.class))).thenAnswer(invocacion -> numerar(invocacion.getArgument(0)));
         lenient().when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(invocacion -> numerar(invocacion.getArgument(0)));
         lenient().when(productRepository.findByIdWithVariants(anyLong())).thenReturn(Optional.empty());
@@ -158,7 +167,7 @@ class PedidoServiceImplTest {
 
     private static PedidoRequest pedidoEn(FormaDeEntrega forma, String direccion, Double latitud, Double longitud,
                                           LineaDePedidoRequest... lineas) {
-        return new PedidoRequest(TURNSTILE, "Ana Pérez", "0362 15 4123456", forma, direccion, "Tocar timbre",
+        return new PedidoRequest(TURNSTILE, "Ana Pérez", "0362 15 4632790", forma, direccion, "Tocar timbre",
                 Arrays.asList(lineas), latitud, longitud);
     }
 
@@ -188,7 +197,7 @@ class PedidoServiceImplTest {
                 .numero(NUMERO)
                 .idPublico(ID_PUBLICO)
                 .nombreDelCliente("Ana Pérez")
-                .telefono("5493624123456")
+                .telefono("5493624632790")
                 .formaDeEntrega(forma)
                 .direccion(forma == FormaDeEntrega.ENVIO ? "Calle 1 123" : null)
                 .latitud(forma == FormaDeEntrega.ENVIO ? new BigDecimal("-27.451300") : null)
@@ -227,7 +236,7 @@ class PedidoServiceImplTest {
 
         InOrder orden = inOrder(limiteDePedidos, verificacionHumana, productRepository);
         orden.verify(limiteDePedidos).registrar(IP);
-        orden.verify(verificacionHumana).verificar(TURNSTILE, IP);
+        orden.verify(verificacionHumana).verificar(TURNSTILE, IP, "pedido");
         orden.verify(productRepository).findByIdWithVariants(11L);
     }
 
@@ -243,7 +252,7 @@ class PedidoServiceImplTest {
 
     @Test
     void siTurnstileFallaRechazaSinGuardarPeroElIntentoYaContoParaElLimite() {
-        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE, IP);
+        doThrow(VerificacionHumanaException.class).when(verificacionHumana).verificar(TURNSTILE, IP, "pedido");
 
         assertThatThrownBy(() -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(11L, 1)), IP))
                 .isInstanceOf(VerificacionHumanaException.class);
@@ -326,7 +335,7 @@ class PedidoServiceImplTest {
     void guardaElTelefonoNormalizado() {
         servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(11L, 1)), IP);
 
-        assertThat(guardado().getTelefono()).isEqualTo("5493624123456");
+        assertThat(guardado().getTelefono()).isEqualTo("5493624632790");
     }
 
     @Test
@@ -374,23 +383,39 @@ class PedidoServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"362 4111111", "11 51234567", "351 9876543", "361 4582937"})
+    @ValueSource(strings = {"362 4111111", "11 51234567", "351 9876543", "361 4582937", "3756 123456", "3756 456789", "362 4123456", "200 4123456"})
     void unCelularDeRellenoOConCaracteristicaInexistenteDaElMismoErrorDelCampoTelefono(String telefono) {
         assertThatThrownBy(() -> servicio.crear(pedidoConTelefono(telefono), IP))
                 .isInstanceOfSatisfying(CampoInvalidoException.class, error -> {
                     assertThat(error.getCampo()).isEqualTo("telefono");
                     assertThat(error.getMessage())
-                            .isEqualTo("Escribí un celular argentino con la característica, por ejemplo 362 4123456.");
+                            .startsWith("Escribí un celular argentino con la característica, por ejemplo ");
                 });
 
         noGuardoNiAviso();
     }
 
     @Test
-    void unPedidoConElCelularDelEjemploSeGuardaNormalizado() {
-        servicio.crear(pedidoConTelefono("3624123456"), IP);
+    void elCelularDelEjemploDelMensajeDeErrorEsUnCelularQueLaApiAcepta() {
+        String ejemplo = mensajeDelCampoTelefono().replaceAll(".*por ejemplo ", "").replaceAll("\\.$", "");
 
-        assertThat(guardado().getTelefono()).isEqualTo("5493624123456");
+        assertThat(TelefonoUtil.normalizar(ejemplo)).isPresent();
+    }
+
+    private String mensajeDelCampoTelefono() {
+        try {
+            servicio.crear(pedidoConTelefono("362 4111111"), IP);
+        } catch (CampoInvalidoException error) {
+            return error.getMessage();
+        }
+        throw new AssertionError("Un celular de relleno tendría que rechazarse");
+    }
+
+    @Test
+    void unPedidoConElCelularDelEjemploSeGuardaNormalizado() {
+        servicio.crear(pedidoConTelefono("3624632790"), IP);
+
+        assertThat(guardado().getTelefono()).isEqualTo("5493624632790");
     }
 
     @Test
@@ -399,7 +424,7 @@ class PedidoServiceImplTest {
                 .isInstanceOf(CampoInvalidoException.class);
 
         verify(limiteDePedidos).registrar(IP);
-        verify(verificacionHumana).verificar(TURNSTILE, IP);
+        verify(verificacionHumana).verificar(TURNSTILE, IP, "pedido");
     }
 
     @ParameterizedTest
@@ -491,7 +516,7 @@ class PedidoServiceImplTest {
                 .isInstanceOf(CampoInvalidoException.class);
 
         verify(limiteDePedidos).registrar(IP);
-        verify(verificacionHumana).verificar(TURNSTILE, IP);
+        verify(verificacionHumana).verificar(TURNSTILE, IP, "pedido");
     }
 
     @Test
@@ -551,23 +576,33 @@ class PedidoServiceImplTest {
     }
 
     @Test
-    void unProductoInexistenteRechazaElPedidoDiciendoCualEs() {
+    void unProductoInexistenteRechazaElPedidoSinNombrarNiElNombreNiElId() {
         assertThatThrownBy(() -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(999L, 1)), IP))
                 .isInstanceOf(InvalidReferenceException.class)
-                .hasMessageContaining("999");
+                .hasMessage(FUERA_DEL_CATALOGO);
 
         noGuardoNiAviso();
     }
 
     @Test
-    void unProductoInactivoRechazaElPedidoDiciendoCualEs() {
+    void unProductoInactivoRechazaElPedidoSinNombrarNiElNombreNiElId() {
         assertThatThrownBy(() -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(12L, 1)), IP))
-                .isInstanceOfSatisfying(InvalidReferenceException.class, error -> assertThat(error.getMessage())
-                        .satisfiesAnyOf(
-                                mensaje -> assertThat(mensaje).contains("Goma vieja"),
-                                mensaje -> assertThat(mensaje).contains("12")));
+                .isInstanceOf(InvalidReferenceException.class)
+                .hasMessage(FUERA_DEL_CATALOGO);
 
         noGuardoNiAviso();
+    }
+
+    @Test
+    void unProductoInactivoYUnoInexistenteDanElMismoError() {
+        Throwable inexistente = catchThrowable(
+                () -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(999L, 1)), IP));
+        Throwable inactivo = catchThrowable(
+                () -> servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(12L, 1)), IP));
+
+        assertThat(inactivo).isNotNull().hasSameClassAs(inexistente);
+        assertThat(inactivo.getMessage()).isEqualTo(inexistente.getMessage());
+        assertThat(inactivo.getMessage()).doesNotContain("Goma vieja", "12", "999");
     }
 
     @Test
@@ -616,6 +651,60 @@ class PedidoServiceImplTest {
         noGuardoNiAviso();
     }
 
+    private void conVariantes(Long productoId, String nombreDelProducto, List<String> nombresDeVariantes) {
+        Product producto = producto(productoId, nombreDelProducto, "1000.00", true, false, null);
+        long id = productoId * 1000;
+        for (String nombre : nombresDeVariantes) {
+            variante(producto, id++, nombre, "10.00", true);
+        }
+        lenient().when(productRepository.findByIdWithVariants(productoId)).thenReturn(Optional.of(producto));
+    }
+
+    private static List<String> variantesDeVeinteLetras(int cuantas) {
+        List<String> nombres = new ArrayList<>();
+        for (int i = 0; i < cuantas; i++) {
+            nombres.add("Variante%011dX".formatted(i));
+        }
+        return nombres;
+    }
+
+    private static Long[] idsDeVariantes(Long productoId, int cuantas) {
+        Long[] ids = new Long[cuantas];
+        for (int i = 0; i < cuantas; i++) {
+            ids[i] = productoId * 1000 + i;
+        }
+        return ids;
+    }
+
+    @Test
+    void elNombreDeUnaLineaConMuchasVariantesSeRecortaA400CaracteresTerminandoEnPuntosSuspensivos() {
+        List<String> variantes = variantesDeVeinteLetras(20);
+        conVariantes(20L, "Cuaderno", variantes);
+        String completo = "Cuaderno (" + String.join(", ", variantes) + ")";
+        assertThat(completo.length()).isGreaterThan(400);
+
+        servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(20L, 1, idsDeVariantes(20L, 20))), IP);
+
+        String nombre = guardado().getLineas().getFirst().getNombre();
+        assertThat(nombre).hasSizeLessThanOrEqualTo(400).endsWith("…");
+        assertThat(completo).startsWith(nombre.substring(0, nombre.length() - 1).strip());
+        assertThat(nombre.length()).isGreaterThan(390);
+    }
+
+    @Test
+    void elNombreDeUnaLineaDeExactamente400CaracteresNoSeRecorta() {
+        List<String> variantes = variantesDeVeinteLetras(17);
+        String base = "Cuaderno (" + String.join(", ", variantes) + ")";
+        String nombreDelProducto = "C".repeat(400 - base.length() + "Cuaderno".length());
+        conVariantes(21L, nombreDelProducto, variantes);
+        String completo = nombreDelProducto + " (" + String.join(", ", variantes) + ")";
+        assertThat(completo).hasSize(400);
+
+        servicio.crear(pedido(FormaDeEntrega.RETIRO, null, linea(21L, 1, idsDeVariantes(21L, 17))), IP);
+
+        assertThat(guardado().getLineas().getFirst().getNombre()).isEqualTo(completo);
+    }
+
     @Test
     void consultarUnPedidoPublicoInexistenteDa404() {
         assertThatThrownBy(() -> servicio.consultarPublico("no-existe"))
@@ -626,6 +715,7 @@ class PedidoServiceImplTest {
     void laConsultaPublicaDeUnConfirmadoLlevaElLinkDePago() {
         Pedido pedido = enLaBase(EstadoDePedido.CONFIRMADO, FormaDeEntrega.RETIRO);
         pedido.setLinkDePago(LINK);
+        pedido.setConfirmadoEn(AHORA);
         pedido.setVenceEn(AHORA.plus(Duration.ofHours(24)));
 
         PedidoPublicoResponse respuesta = servicio.consultarPublico(ID_PUBLICO);
@@ -643,8 +733,10 @@ class PedidoServiceImplTest {
     void laConsultaPublicaSoloMuestraElLinkDePagoSiEstaConfirmado(EstadoDePedido estado) {
         Pedido pedido = enLaBase(estado, FormaDeEntrega.RETIRO);
         pedido.setLinkDePago(LINK);
+        pedido.setConfirmadoEn(AHORA.minus(Duration.ofHours(1)));
 
         assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isNull();
     }
 
     @Test
@@ -714,7 +806,7 @@ class PedidoServiceImplTest {
 
         assertThat(detalle.idPublico()).isEqualTo(ID_PUBLICO);
         assertThat(detalle.nombreDelCliente()).isEqualTo("Ana Pérez");
-        assertThat(detalle.telefono()).isEqualTo("5493624123456");
+        assertThat(detalle.telefono()).isEqualTo("5493624632790");
         assertThat(detalle.direccion()).isEqualTo("Calle 1 123");
         assertThat(detalle.nota()).isEqualTo("Tocar timbre");
         assertThat(detalle.lineas()).hasSize(2);
@@ -801,6 +893,34 @@ class PedidoServiceImplTest {
 
         assertThat(respuesta.costoDeEnvio()).isEqualByComparingTo("1500");
         assertThat(respuesta.total()).isEqualByComparingTo("4000.00");
+    }
+
+    @Test
+    void elCostoDeEnvioYElTotalSeGuardanConDosDecimales() {
+        Pedido pedido = enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.ENVIO);
+
+        servicio.confirmar(NUMERO, confirmacion(new BigDecimal("1500.126"), queda(1001L, 1)));
+
+        assertThat(pedido.getCostoDeEnvio()).isEqualTo(new BigDecimal("1500.13"));
+        assertThat(pedido.getTotal()).isEqualTo(new BigDecimal("4000.13"));
+    }
+
+    @Test
+    void laPreferenciaSeCreaConElCostoDeEnvioYElTotalYaRedondeadosADosDecimales() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.ENVIO);
+        AtomicReference<BigDecimal> envioAlCrear = new AtomicReference<>();
+        AtomicReference<BigDecimal> totalAlCrear = new AtomicReference<>();
+        when(mercadoPago.crearPreferencia(any(Pedido.class))).thenAnswer(invocacion -> {
+            Pedido pedido = invocacion.getArgument(0);
+            envioAlCrear.set(pedido.getCostoDeEnvio());
+            totalAlCrear.set(pedido.getTotal());
+            return new PreferenciaDePago("pref-123", LINK);
+        });
+
+        servicio.confirmar(NUMERO, confirmacion(new BigDecimal("1500.126"), queda(1001L, 1)));
+
+        assertThat(envioAlCrear.get()).isEqualTo(new BigDecimal("1500.13"));
+        assertThat(totalAlCrear.get()).isEqualTo(new BigDecimal("4000.13"));
     }
 
     @Test
@@ -951,6 +1071,109 @@ class PedidoServiceImplTest {
 
         assertThat(pedido.getEstado()).isEqualTo(estado);
         assertThat(pedido.getRechazadoEn()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 3599})
+    void alCumplirseLas24HorasOcultaElEnlaceAunqueElPedidoSigaConfirmado(int segundosDespues) {
+        Pedido pedido = confirmadoConPreferencia();
+        reloj.avanzar(Duration.ofHours(23).minusSeconds(1));
+        assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isEqualTo(LINK);
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isEqualTo(LINK);
+
+        reloj.avanzar(Duration.ofSeconds(1 + segundosDespues));
+
+        assertThat(servicio.consultarPublico(ID_PUBLICO).linkDePago()).isNull();
+        assertThat(servicio.detalle(NUMERO).linkDePago()).isNull();
+        assertThat(pedido.getLinkDePago()).isEqualTo(LINK);
+    }
+
+    @Test
+    void unConflictoDeVersionAlConfirmarVenceLaPreferenciaRecienCreada() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+        when(mercadoPago.crearPreferencia(any(Pedido.class))).thenReturn(new PreferenciaDePago("nueva", LINK));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("Pedido rechazado"));
+
+        assertThatThrownBy(() -> servicio.confirmar(NUMERO, confirmacion(null, queda(1001L, 1))))
+                .isInstanceOf(ConflictException.class);
+
+        verify(mercadoPago).vencerPreferencia("nueva");
+    }
+
+    @Test
+    void unConflictoConOtraConfirmacionQueGuardoLaMismaPreferenciaNoLaVence() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+        Pedido ganador = existente(EstadoDePedido.CONFIRMADO, FormaDeEntrega.RETIRO);
+        ganador.setPreferenciaId("compartida");
+        when(pedidoRepository.findById(NUMERO)).thenReturn(Optional.of(ganador));
+        when(mercadoPago.crearPreferencia(any(Pedido.class))).thenReturn(new PreferenciaDePago("compartida", LINK));
+        when(pedidoRepository.saveAndFlush(any(Pedido.class)))
+                .thenThrow(new org.springframework.dao.OptimisticLockingFailureException("Otra confirmación"));
+
+        assertThatThrownBy(() -> servicio.confirmar(NUMERO, confirmacion(null, queda(1001L, 1))))
+                .isInstanceOf(ConflictException.class);
+
+        verify(mercadoPago, never()).vencerPreferencia(any());
+    }
+
+    private Pedido confirmadoConPreferencia() {
+        Pedido pedido = enLaBase(EstadoDePedido.CONFIRMADO, FormaDeEntrega.RETIRO);
+        pedido.setPreferenciaId("pref-123");
+        pedido.setLinkDePago(LINK);
+        pedido.setConfirmadoEn(AHORA.minus(Duration.ofHours(1)));
+        pedido.setVenceEn(AHORA.plus(Duration.ofHours(23)));
+        return pedido;
+    }
+
+    @Test
+    void rechazarUnPedidoConfirmadoVenceSuPreferenciaEnMercadoPago() {
+        confirmadoConPreferencia();
+
+        servicio.rechazar(NUMERO);
+
+        verify(mercadoPago).vencerPreferencia("pref-123");
+    }
+
+    @Test
+    void rechazarUnPedidoNuevoNoLlamaAMercadoPago() {
+        enLaBase(EstadoDePedido.NUEVO, FormaDeEntrega.RETIRO);
+
+        servicio.rechazar(NUMERO);
+
+        verify(mercadoPago, never()).vencerPreferencia(any());
+    }
+
+    @Test
+    void siMercadoPagoFallaAlVencerLaPreferenciaElRechazoSigueYQuedaEnElLog() {
+        Pedido pedido = confirmadoConPreferencia();
+        doThrow(new MercadoPagoException()).when(mercadoPago).vencerPreferencia("pref-123");
+        Logger logger = (Logger) LoggerFactory.getLogger("com.catalogo.api");
+        ListAppender<ILoggingEvent> registro = new ListAppender<>();
+        registro.start();
+        logger.addAppender(registro);
+        try {
+            PedidoAdminResponse respuesta = servicio.rechazar(NUMERO);
+
+            assertThat(respuesta.estado()).isEqualTo(EstadoDePedido.RECHAZADO);
+            assertThat(pedido.getEstado()).isEqualTo(EstadoDePedido.RECHAZADO);
+            assertThat(registro.list).anySatisfy(evento -> {
+                assertThat(evento.getLevel().isGreaterOrEqual(Level.WARN)).isTrue();
+                assertThat(evento.getFormattedMessage()).containsAnyOf(String.valueOf(NUMERO), "pref-123");
+            });
+        } finally {
+            logger.detachAppender(registro);
+        }
+    }
+
+    @Test
+    void elPedidoRechazadoConservaElLinkDePagoYElIdDeLaPreferencia() {
+        Pedido pedido = confirmadoConPreferencia();
+
+        servicio.rechazar(NUMERO);
+
+        assertThat(pedido.getPreferenciaId()).isEqualTo("pref-123");
+        assertThat(pedido.getLinkDePago()).isEqualTo(LINK);
     }
 
     @Test

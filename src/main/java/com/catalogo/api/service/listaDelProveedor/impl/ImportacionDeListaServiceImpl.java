@@ -1,21 +1,26 @@
 package com.catalogo.api.service.listaDelProveedor.impl;
 
 import com.catalogo.api.domain.ImportacionDeLista;
+import com.catalogo.api.domain.Proveedor;
 import com.catalogo.api.dto.response.ImportacionDeListaResponse;
 import com.catalogo.api.dto.response.SubidaDeListaResponse;
 import com.catalogo.api.enumeration.EstadoDeImportacion;
 import com.catalogo.api.exception.ConflictException;
+import com.catalogo.api.exception.ImportacionVencidaException;
 import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
+import com.catalogo.api.exception.ResourceNotFoundException;
+import com.catalogo.api.mapper.listaDelProveedor.ImportacionDeListaMapper;
 import com.catalogo.api.repository.ImportacionDeListaRepository;
+import com.catalogo.api.repository.ProveedorRepository;
 import com.catalogo.api.service.listaDelProveedor.ImportacionDeListaService;
 import com.catalogo.api.service.listaDelProveedor.ListaDelProveedorService;
 import java.io.ByteArrayInputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
-import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -36,42 +41,65 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
     private static final int LARGO_ERROR = 500;
 
     private final ImportacionDeListaRepository repositorio;
+    private final ProveedorRepository proveedores;
     private final ListaDelProveedorService lista;
     private final Executor ejecutor;
     private final Clock reloj;
+    private final ImportacionDeListaMapper mapper;
+    private final Map<Long, Thread> hilos = new ConcurrentHashMap<>();
 
     public ImportacionDeListaServiceImpl(
             ImportacionDeListaRepository repositorio,
             ListaDelProveedorService lista,
             @Qualifier("ejecutorDeListas") Executor ejecutor,
-            Clock reloj) {
+            Clock reloj,
+            ImportacionDeListaMapper mapper,
+            ProveedorRepository proveedores) {
         this.repositorio = repositorio;
+        this.proveedores = proveedores;
         this.lista = lista;
         this.ejecutor = ejecutor;
         this.reloj = reloj;
+        this.mapper = mapper;
     }
 
     @Override
-    public synchronized ImportacionDeListaResponse iniciar(byte[] archivo) {
-        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
-            vencerLasColgadas();
-            if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
-                throw new ConflictException(YA_HAY_UNA);
-            }
+    public synchronized ImportacionDeListaResponse iniciar(Long proveedorId, byte[] archivo) {
+        if (!proveedores.existsById(proveedorId)) {
+            throw new ResourceNotFoundException("Proveedor inexistente: " + proveedorId);
+        }
+        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO) && hayImportacionVigente()) {
+            throw new ConflictException(YA_HAY_UNA);
         }
         ImportacionDeLista guardada = repositorio.save(ImportacionDeLista.builder()
+                .proveedor(Proveedor.builder().id(proveedorId).build())
                 .estado(EstadoDeImportacion.EN_PROCESO)
                 .iniciadaEn(reloj.instant())
                 .build());
         Long id = guardada.getId();
-        ejecutor.execute(() -> procesar(id, archivo));
+        ejecutor.execute(() -> {
+            hilos.put(id, Thread.currentThread());
+            try {
+                procesar(proveedorId, id, archivo);
+            } finally {
+                hilos.remove(id);
+            }
+        });
         return aRespuesta(guardada);
     }
 
     @Override
-    public Optional<ImportacionDeListaResponse> ultima() {
-        vencerLasColgadas();
-        return repositorio.findFirstByOrderByIdDesc().map(ImportacionDeListaServiceImpl::aRespuesta);
+    public Optional<ImportacionDeListaResponse> ultima(Long proveedorId) {
+        Optional<ImportacionDeLista> encontrada = repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId);
+        if (encontrada.isEmpty()) {
+            return Optional.empty();
+        }
+        ImportacionDeLista importacion = encontrada.get();
+        if (estaVencida(importacion, reloj.instant().minus(TIEMPO_MAXIMO))) {
+            vencer(importacion);
+            importacion = repositorio.findFirstByProveedorIdOrderByIdDesc(proveedorId).orElse(importacion);
+        }
+        return Optional.of(aRespuesta(importacion));
     }
 
     @Override
@@ -82,10 +110,16 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
                 .forEach(importacion -> fallar(importacion.getId(), INTERRUMPIDA));
     }
 
-    private void procesar(Long id, byte[] archivo) {
+    private void procesar(Long proveedorId, Long id, byte[] archivo) {
+        vencerLasColgadas();
+        if (repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).isEmpty()) {
+            return;
+        }
         SubidaDeListaResponse resultado;
         try {
-            resultado = lista.subir(new ByteArrayInputStream(archivo));
+            resultado = lista.subir(proveedorId, new ByteArrayInputStream(archivo), id);
+        } catch (ImportacionVencidaException e) {
+            return;
         } catch (ListaDelProveedorInvalidaException e) {
             fallar(id, e.getMessage());
             return;
@@ -102,16 +136,51 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         }
     }
 
-    private void vencerLasColgadas() {
-        Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
-        repositorio.findAll().stream()
-                .filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO)
-                .filter(importacion -> importacion.getIniciadaEn() != null && importacion.getIniciadaEn().isBefore(limite))
-                .forEach(importacion -> fallar(importacion.getId(), VENCIDA));
+    private synchronized void vencerLasColgadas() {
+        if (repositorio.existsByEstado(EstadoDeImportacion.EN_PROCESO)) {
+            hayImportacionVigente();
+        }
     }
 
-    private void terminar(Long id, SubidaDeListaResponse resultado) {
-        repositorio.findById(id).ifPresent(importacion -> {
+    private synchronized boolean hayImportacionVigente() {
+        Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
+        boolean vigente = false;
+        for (ImportacionDeLista importacion : repositorio.findAll()) {
+            if (importacion.getEstado() != EstadoDeImportacion.EN_PROCESO) {
+                continue;
+            }
+            if (estaVencida(importacion, limite)) {
+                vencer(importacion);
+            } else {
+                vigente = true;
+            }
+        }
+        return vigente;
+    }
+
+    private static boolean estaVencida(ImportacionDeLista importacion, Instant limite) {
+        return importacion.getEstado() == EstadoDeImportacion.EN_PROCESO
+                && importacion.getIniciadaEn() != null
+                && importacion.getIniciadaEn().isBefore(limite);
+    }
+
+    private synchronized void vencer(ImportacionDeLista importacion) {
+        Long id = importacion.getId();
+        Thread hilo = hilos.get(id);
+        if (hilo != null && hilo != Thread.currentThread()) {
+            hilo.interrupt();
+        }
+        fallar(id, VENCIDA);
+    }
+
+    private synchronized void terminar(Long id, SubidaDeListaResponse resultado) {
+        vencerLasColgadas();
+        Instant limite = reloj.instant().minus(TIEMPO_MAXIMO);
+        repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
+            if (estaVencida(importacion, limite)) {
+                fallar(id, VENCIDA);
+                return;
+            }
             importacion.setEstado(EstadoDeImportacion.TERMINADA);
             importacion.setTerminadaEn(reloj.instant());
             importacion.setArticulosEnLista(resultado.articulosEnLista());
@@ -125,9 +194,12 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         });
     }
 
-    private void fallar(Long id, String mensaje) {
+    private synchronized void fallar(Long id, String mensaje) {
         try {
-            repositorio.findById(id).ifPresent(importacion -> {
+            if (repositorio.estaBloqueada(id)) {
+                return;
+            }
+            repositorio.findById(id).filter(importacion -> importacion.getEstado() == EstadoDeImportacion.EN_PROCESO).ifPresent(importacion -> {
                 importacion.setEstado(EstadoDeImportacion.FALLIDA);
                 importacion.setTerminadaEn(reloj.instant());
                 importacion.setError(mensaje.length() > LARGO_ERROR ? mensaje.substring(0, LARGO_ERROR) : mensaje);
@@ -138,27 +210,10 @@ public class ImportacionDeListaServiceImpl implements ImportacionDeListaService 
         }
     }
 
-    private static ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion) {
+    private ImportacionDeListaResponse aRespuesta(ImportacionDeLista importacion) {
         SubidaDeListaResponse resultado = importacion.getEstado() == EstadoDeImportacion.TERMINADA
-                ? new SubidaDeListaResponse(
-                        valor(importacion.getArticulosEnLista()),
-                        valor(importacion.getPreciosActualizados()),
-                        valor(importacion.getPreciosSinCambios()),
-                        valor(importacion.getProductosFueraDeLaLista()),
-                        filas(importacion.getFilasInvalidas()))
+                ? mapper.aResultado(importacion)
                 : null;
-        return new ImportacionDeListaResponse(importacion.getId(), importacion.getEstado(), importacion.getIniciadaEn(),
-                importacion.getTerminadaEn(), resultado, importacion.getError());
-    }
-
-    private static int valor(Integer numero) {
-        return numero == null ? 0 : numero;
-    }
-
-    private static List<Integer> filas(String texto) {
-        if (texto == null || texto.isBlank()) {
-            return List.of();
-        }
-        return Arrays.stream(texto.split(",")).map(String::strip).map(Integer::valueOf).toList();
+        return mapper.aRespuesta(importacion, resultado);
     }
 }

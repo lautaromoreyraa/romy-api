@@ -17,7 +17,6 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
 
 public final class ListaDelProveedorUtil {
 
@@ -31,13 +30,6 @@ public final class ListaDelProveedorUtil {
     private static final int LARGO_DESCRIPCION = 255;
     private static final int FILAS_MAXIMAS = 100_000;
     private static final int FILAS_INVALIDAS_INFORMADAS = 200;
-    private static final double INFLADO_MINIMO = 0.05;
-    private static final long ENTRADA_MAXIMA = 100L * 1024 * 1024;
-
-    static {
-        ZipSecureFile.setMinInflateRatio(INFLADO_MINIMO);
-        ZipSecureFile.setMaxEntrySize(ENTRADA_MAXIMA);
-    }
 
     private record Columnas(int codigo, int descripcion, int ean, int precio) {
     }
@@ -55,7 +47,7 @@ public final class ListaDelProveedorUtil {
         } catch (ListaDelProveedorInvalidaException e) {
             throw e;
         } catch (Exception e) {
-            throw new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
+            throw errorDeLectura(e);
         }
     }
 
@@ -63,8 +55,18 @@ public final class ListaDelProveedorUtil {
         try {
             return WorkbookFactory.create(archivo);
         } catch (Exception e) {
-            throw new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
+            throw errorDeLectura(e);
         }
+    }
+
+    private static ListaDelProveedorInvalidaException errorDeLectura(Exception error) {
+        for (Throwable causa = error; causa != null; causa = causa.getCause()) {
+            if (causa.getMessage() != null && causa.getMessage().contains("MAX_ENTRY_SIZE")) {
+                return new ListaDelProveedorInvalidaException(
+                        "La lista es demasiado grande: cada hoja del Excel puede ocupar hasta 20 MB.");
+            }
+        }
+        return new ListaDelProveedorInvalidaException("No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).");
     }
 
     private static LecturaDeLista leerHoja(Sheet hoja) {
@@ -102,11 +104,11 @@ public final class ListaDelProveedorUtil {
                 continue;
             }
             Optional<BigDecimal> precio = precio(celdaDePrecio);
-            boolean valida = codigo.matches("\\d{1," + LARGO_CODIGO + "}")
+            boolean valida = codigo.matches("[A-Za-z0-9._-]{1," + LARGO_CODIGO + "}")
                     && precio.isPresent()
                     && precio.get().signum() > 0
                     && precio.get().compareTo(PRECIO_MAXIMO) <= 0
-                    && vistos.add(codigo);
+                    && vistos.add(codigo.toLowerCase(Locale.ROOT));
             if (!valida) {
                 if (invalidas.size() < FILAS_INVALIDAS_INFORMADAS) {
                     invalidas.add(numero + 1);
@@ -114,7 +116,7 @@ public final class ListaDelProveedorUtil {
                 continue;
             }
             filas.add(new FilaDeLista(codigo, limpiarDescripcion(descripcion),
-                    ean.isEmpty() ? null : recortar(ean, LARGO_EAN), precio.get()));
+                    ean.isEmpty() ? null : recortar(ean, LARGO_EAN), precio.get(), numero + 1));
         }
         if (filas.isEmpty()) {
             throw new ListaDelProveedorInvalidaException("La lista no tiene ningún artículo válido.");

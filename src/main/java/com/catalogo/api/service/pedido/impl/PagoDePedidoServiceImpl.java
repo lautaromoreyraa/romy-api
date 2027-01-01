@@ -13,11 +13,12 @@ import com.catalogo.api.service.pedido.PagoDePedidoService;
 import com.catalogo.api.util.FirmaDeMercadoPagoUtil;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Service
 public class PagoDePedidoServiceImpl implements PagoDePedidoService {
@@ -25,6 +26,7 @@ public class PagoDePedidoServiceImpl implements PagoDePedidoService {
     private static final String TIPO_PAGO = "payment";
     private static final String APROBADO = "approved";
     private static final String PESOS = "ARS";
+    private static final Duration VIGENCIA_DEL_AVISO = Duration.ofMinutes(10);
 
     private final String secreto;
     private final MercadoPagoService mercadoPago;
@@ -32,6 +34,7 @@ public class PagoDePedidoServiceImpl implements PagoDePedidoService {
     private final PedidoRepository pedidoRepository;
     private final AvisoService avisos;
     private final Clock reloj;
+    private final TransactionOperations transacciones;
 
     public PagoDePedidoServiceImpl(
             @Value("${app.mercadopago.webhook-secret}") String secreto,
@@ -39,19 +42,20 @@ public class PagoDePedidoServiceImpl implements PagoDePedidoService {
             PagoDeMercadoPagoRepository pagoRepository,
             PedidoRepository pedidoRepository,
             AvisoService avisos,
-            Clock reloj) {
+            Clock reloj,
+            TransactionOperations transacciones) {
         this.secreto = secreto == null ? "" : secreto.strip();
         this.mercadoPago = mercadoPago;
         this.pagoRepository = pagoRepository;
         this.pedidoRepository = pedidoRepository;
         this.avisos = avisos;
         this.reloj = reloj;
+        this.transacciones = transacciones;
     }
 
     @Override
-    @Transactional
     public void procesarAviso(String xSignature, String xRequestId, String dataId, String tipo) {
-        if (!FirmaDeMercadoPagoUtil.valida(xSignature, xRequestId, dataId, secreto)) {
+        if (!FirmaDeMercadoPagoUtil.valida(xSignature, xRequestId, dataId, secreto) || !vigente(xSignature)) {
             throw new FirmaInvalidaException();
         }
         if (!TIPO_PAGO.equals(tipo) || dataId == null || dataId.isBlank()) {
@@ -65,6 +69,10 @@ public class PagoDePedidoServiceImpl implements PagoDePedidoService {
             return;
         }
         PagoConsultado pago = consultado.get();
+        transacciones.executeWithoutResult(estado -> registrar(dataId, pago));
+    }
+
+    private void registrar(String dataId, PagoConsultado pago) {
         Optional<Pedido> pedido = pago.referenciaExterna() == null
                 ? Optional.empty()
                 : pedidoRepository.findConLineasPorIdPublico(pago.referenciaExterna());
@@ -90,5 +98,12 @@ public class PagoDePedidoServiceImpl implements PagoDePedidoService {
         } else {
             avisos.pagoQueNoCoincide(dataId, pedido.map(Pedido::getNumero).orElse(null));
         }
+    }
+
+    private boolean vigente(String xSignature) {
+        Instant ahora = reloj.instant();
+        return FirmaDeMercadoPagoUtil.marcaDeTiempo(xSignature)
+                .map(marca -> Duration.between(marca, ahora).abs().compareTo(VIGENCIA_DEL_AVISO) <= 0)
+                .orElse(false);
     }
 }

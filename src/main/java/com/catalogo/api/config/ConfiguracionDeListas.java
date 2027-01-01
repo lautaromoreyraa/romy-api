@@ -10,6 +10,6 @@ public class ConfiguracionDeListas {
 
     @Bean(name = "ejecutorDeListas", destroyMethod = "shutdownNow")
     ExecutorService ejecutorDeListas() {
-        return Executors.newSingleThreadExecutor(Thread.ofVirtual().name("lista-del-proveedor").factory());
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("lista-del-proveedor-", 0).factory());
     }
 }

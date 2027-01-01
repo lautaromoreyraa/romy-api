@@ -12,6 +12,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,10 +23,14 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicInsert;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 @Entity
 @Table(name = "product")
+@DynamicInsert
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
@@ -37,7 +42,11 @@ public class Product {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(length = 50, unique = true)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "proveedor_id")
+    private Proveedor proveedor;
+
+    @Column(length = 50)
     private String code;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -55,6 +64,15 @@ public class Product {
 
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal price;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal costo;
+
+    @Column(name = "precio_editado_a_mano", nullable = false)
+    private boolean precioEditadoAMano;
+
+    @Version
+    private Long version;
 
     @Column(nullable = false)
     private boolean active;

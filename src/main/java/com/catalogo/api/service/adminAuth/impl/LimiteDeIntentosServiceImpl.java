@@ -1,12 +1,10 @@
 package com.catalogo.api.service.adminAuth.impl;
 
-import com.catalogo.api.exception.DemasiadosIntentosException;
 import com.catalogo.api.service.adminAuth.LimiteDeIntentosService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +19,7 @@ public class LimiteDeIntentosServiceImpl implements LimiteDeIntentosService {
     private final Clock reloj;
     private final int intentosMaximos;
     private final Duration bloqueo;
-    private final Map<String, Fallos> fallosPorIp = new ConcurrentHashMap<>();
+    private final LinkedHashMap<String, Fallos> fallosPorIp = new LinkedHashMap<>();
 
     public LimiteDeIntentosServiceImpl(
             Clock reloj,
@@ -33,40 +31,44 @@ public class LimiteDeIntentosServiceImpl implements LimiteDeIntentosService {
     }
 
     @Override
-    public void exigirNoBloqueada(String ip) {
-        Fallos fallos = fallosPorIp.get(ip);
-        if (fallos == null) {
-            return;
-        }
-        if (vencidos(fallos, reloj.instant())) {
-            fallosPorIp.remove(ip, fallos);
-            return;
-        }
-        if (fallos.bloqueadaHasta() != null) {
-            throw new DemasiadosIntentosException();
-        }
-    }
-
-    @Override
-    public void registrarFallo(String ip) {
+    public synchronized boolean reservarIntento(String ip) {
         Instant ahora = reloj.instant();
-        if (fallosPorIp.size() >= TOPE_DE_IPS) {
+        Fallos previos = fallosPorIp.get(ip);
+        if (previos != null && vencidos(previos, ahora)) {
+            fallosPorIp.remove(ip);
+            previos = null;
+        }
+        if (previos != null && previos.bloqueadaHasta() != null) {
+            return false;
+        }
+        if (previos == null && fallosPorIp.size() >= TOPE_DE_IPS) {
             fallosPorIp.entrySet().removeIf(entrada -> vencidos(entrada.getValue(), ahora));
+            if (fallosPorIp.size() >= TOPE_DE_IPS) {
+                fallosPorIp.pollFirstEntry();
+            }
         }
-        if (fallosPorIp.size() >= TOPE_DE_IPS) {
-            fallosPorIp.entrySet().removeIf(entrada -> entrada.getValue().bloqueadaHasta() == null);
-        }
-        fallosPorIp.compute(ip, (clave, anteriores) -> {
-            Fallos previos = anteriores == null || vencidos(anteriores, ahora) ? null : anteriores;
-            int cantidad = previos == null ? 1 : previos.cantidad() + 1;
-            Instant primero = previos == null ? ahora : previos.primero();
-            Instant bloqueadaHasta = cantidad >= intentosMaximos ? ahora.plus(bloqueo) : null;
-            return new Fallos(cantidad, primero, bloqueadaHasta);
-        });
+        int cantidad = previos == null ? 1 : previos.cantidad() + 1;
+        Instant primero = previos == null ? ahora : previos.primero();
+        Instant bloqueadaHasta = cantidad >= intentosMaximos ? ahora.plus(bloqueo) : null;
+        fallosPorIp.put(ip, new Fallos(cantidad, primero, bloqueadaHasta));
+        return true;
     }
 
     @Override
-    public void registrarExito(String ip) {
+    public synchronized void cancelarReserva(String ip) {
+        Fallos fallos = fallosPorIp.get(ip);
+        if (fallos == null || fallos.bloqueadaHasta() != null) {
+            return;
+        }
+        if (fallos.cantidad() <= 1 || vencidos(fallos, reloj.instant())) {
+            fallosPorIp.remove(ip);
+            return;
+        }
+        fallosPorIp.put(ip, new Fallos(fallos.cantidad() - 1, fallos.primero(), null));
+    }
+
+    @Override
+    public synchronized void liberarIntento(String ip) {
         fallosPorIp.remove(ip);
     }
 

@@ -11,11 +11,16 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
 
     @Override
     public BusinessConfigResponse toResponse(BusinessConfig config) {
+        return toResponse(config, config.getCurrency());
+    }
+
+    @Override
+    public BusinessConfigResponse toResponse(BusinessConfig config, String currency) {
         return new BusinessConfigResponse(
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                config.getCurrency(),
+                currency,
                 config.getDireccion(),
                 config.getLocalidad(),
                 config.getProvincia(),
@@ -25,11 +30,16 @@ public class BusinessConfigMapperImpl implements BusinessConfigMapper {
 
     @Override
     public AdminBusinessConfigResponse toAdminResponse(BusinessConfig config) {
+        return toAdminResponse(config, config.getCurrency());
+    }
+
+    @Override
+    public AdminBusinessConfigResponse toAdminResponse(BusinessConfig config, String currency) {
         return new AdminBusinessConfigResponse(
                 config.getName(),
                 config.getLogoUrl(),
                 config.getWhatsappNumber(),
-                config.getCurrency(),
+                currency,
                 config.getMargenPorcentaje(),
                 config.getDireccion(),
                 config.getLocalidad(),

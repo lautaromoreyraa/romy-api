@@ -3,18 +3,32 @@ package com.catalogo.api.util;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.catalogo.api.config.ConfiguracionDePoi;
+import org.junit.jupiter.api.BeforeAll;
+
 import com.catalogo.api.exception.ListaDelProveedorInvalidaException;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba;
 import com.catalogo.api.fixture.ListaDelProveedorDePrueba.Formato;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class ListaDelProveedorUtilTest {
+
+    @BeforeAll
+    static void configurarPoi() {
+        new ConfiguracionDePoi().configurar();
+    }
 
     private static LecturaDeLista leer(ListaDelProveedorDePrueba lista) {
         return ListaDelProveedorUtil.leer(lista.comoStream());
@@ -171,15 +185,25 @@ class ListaDelProveedorUtilTest {
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00")
                 .filaSinCeldas()
                 .filaConCeldasVacias()
-                .articulo("ABC", "CODIGO RARO", "3501179316110", "$ 100,00"));
+                .articulo("123456789012345678901", "CODIGO LARGO", "3501179316110", "$ 100,00"));
 
         assertThat(lectura.filasInvalidas()).containsExactly(11);
         assertThat(lectura.filas()).extracting(FilaDeLista::codigo).containsExactly("33754");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ABC-1", "33754A", "x"})
-    void unCodigoQueNoEsNumericoHaceInvalidaLaFila(String codigo) {
+    @EnumSource(Formato.class)
+    void conservaElCodigoAbcDelProveedor(Formato formato) {
+        LecturaDeLista lectura = leer(ListaDelProveedorDePrueba.delProveedor(formato)
+                .articulo("ABC", "PAPEL", "1", "$ 200,00"));
+
+        assertThat(unica(lectura).codigo()).isEqualTo("ABC");
+        assertThat(lectura.filasInvalidas()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../1", "A/B", "A B"})
+    void unCodigoConSeparadoresDeRutaOEspaciosHaceInvalidaLaFila(String codigo) {
         LecturaDeLista lectura = leer(ListaDelProveedorDePrueba.delProveedor()
                 .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00")
                 .articulo(codigo, "OTRO", "3501179316110", "$ 100,00"));
@@ -266,7 +290,7 @@ class ListaDelProveedorUtilTest {
     @Test
     void fallaSiNoQuedaNingunaFilaValida() {
         ListaDelProveedorDePrueba lista = ListaDelProveedorDePrueba.delProveedor()
-                .articulo("ABC", "CODIGO RARO", "1", "$ 100,00")
+                .articulo("123456789012345678901", "CODIGO LARGO", "1", "$ 100,00")
                 .articulo("33754", "SIN PRECIO", "2", "consultar");
 
         assertThatThrownBy(() -> leer(lista))
@@ -282,5 +306,65 @@ class ListaDelProveedorUtilTest {
         assertThatThrownBy(() -> ListaDelProveedorUtil.leer(archivo))
                 .isInstanceOf(ListaDelProveedorInvalidaException.class)
                 .satisfies(error -> assertThat(error.getMessage()).isNotBlank());
+    }
+
+    private static final String NO_ES_UN_EXCEL = "No se pudo leer el archivo: tiene que ser un Excel (.xls o .xlsx).";
+    private static final int MEGA = 1024 * 1024;
+
+    private static byte[] conLaHojaInfladaA(byte[] xlsx, int bytesDeRelleno) throws IOException {
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        try (ZipInputStream entrada = new ZipInputStream(new ByteArrayInputStream(xlsx));
+             ZipOutputStream nuevo = new ZipOutputStream(salida)) {
+            ZipEntry parte;
+            while ((parte = entrada.getNextEntry()) != null) {
+                byte[] contenido = entrada.readAllBytes();
+                if (parte.getName().equals("xl/worksheets/sheet1.xml")) {
+                    contenido = conComentarioDeRelleno(new String(contenido, StandardCharsets.UTF_8), bytesDeRelleno);
+                }
+                nuevo.putNextEntry(new ZipEntry(parte.getName()));
+                nuevo.write(contenido);
+                nuevo.closeEntry();
+            }
+        }
+        return salida.toByteArray();
+    }
+
+    private static byte[] conComentarioDeRelleno(String hoja, int bytesDeRelleno) {
+        String alfabeto = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        Random azar = new Random(42);
+        StringBuilder relleno = new StringBuilder(bytesDeRelleno);
+        for (int i = 0; i < bytesDeRelleno; i++) {
+            relleno.append(alfabeto.charAt(azar.nextInt(alfabeto.length())));
+        }
+        int finDeLaDeclaracion = hoja.indexOf("?>") + 2;
+        return (hoja.substring(0, finDeLaDeclaracion) + "<!--" + relleno + "-->" + hoja.substring(finDeLaDeclaracion))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static ListaDelProveedorDePrueba listaValida() {
+        return ListaDelProveedorDePrueba.delProveedor(Formato.XLSX)
+                .articulo("33754", "BOLIGRAFO", "3501179316109", "$ 100,00");
+    }
+
+    @Test
+    void unExcelConUnaEntradaDeMasDe20MegasDescomprimidaFallaConUnMensajeQueDiceQueEsDemasiadoGrande()
+            throws IOException {
+        byte[] inflado = conLaHojaInfladaA(listaValida().bytes(), 21 * MEGA);
+
+        assertThatThrownBy(() -> ListaDelProveedorUtil.leer(new ByteArrayInputStream(inflado)))
+                .isInstanceOf(ListaDelProveedorInvalidaException.class)
+                .satisfies(error -> {
+                    assertThat(error.getMessage()).isNotEqualTo(NO_ES_UN_EXCEL);
+                    assertThat(error.getMessage()).contains("20 MB");
+                });
+    }
+
+    @Test
+    void unExcelConUnaEntradaDeMenosDe20MegasDescomprimidaSeLee() throws IOException {
+        byte[] grande = conLaHojaInfladaA(listaValida().bytes(), 19 * MEGA);
+
+        LecturaDeLista lectura = ListaDelProveedorUtil.leer(new ByteArrayInputStream(grande));
+
+        assertThat(unica(lectura).codigo()).isEqualTo("33754");
     }
 }

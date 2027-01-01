@@ -31,15 +31,18 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.support.TransactionOperations;
 
 class PagoDePedidoServiceImplTest {
 
     private static final String SECRETO = "secreto-del-webhook";
     private static final String PAGO = "123456789";
     private static final String REQUEST_ID = "req-1";
-    private static final String TS = "1733100000";
     private static final Instant AHORA = Instant.parse("2026-12-02T15:00:00Z");
+    private static final String TS = String.valueOf(AHORA.toEpochMilli());
 
     private MercadoPagoService mercadoPago;
     private PagoDeMercadoPagoRepository pagos;
@@ -54,7 +57,8 @@ class PagoDePedidoServiceImplTest {
         pagos = mock(PagoDeMercadoPagoRepository.class);
         pedidos = mock(PedidoRepository.class);
         avisos = mock(AvisoService.class);
-        servicio = new PagoDePedidoServiceImpl(SECRETO, mercadoPago, pagos, pedidos, avisos, Clock.fixed(AHORA, ZoneOffset.UTC));
+        servicio = new PagoDePedidoServiceImpl(SECRETO, mercadoPago, pagos, pedidos, avisos, Clock.fixed(AHORA, ZoneOffset.UTC),
+                TransactionOperations.withoutTransaction());
         pedido = Pedido.builder()
                 .numero(7L)
                 .idPublico("id-publico-7")
@@ -73,6 +77,66 @@ class PagoDePedidoServiceImplTest {
                 .isInstanceOf(FirmaInvalidaException.class);
 
         verifyNoInteractions(mercadoPago, pagos, avisos);
+    }
+
+    @Test
+    void rechazaUnAvisoBienFirmadoConMarcaDeTiempoNoNumerica() {
+        rechazarMarcaDeTiempo("no-es-un-numero");
+    }
+
+    @Test
+    void rechazaUnAvisoBienFirmadoDeMasDeDiezMinutos() {
+        rechazarMarcaDeTiempo(String.valueOf(AHORA.minusSeconds(601).toEpochMilli()));
+    }
+
+    @Test
+    void rechazaUnAvisoBienFirmadoDeUnDiaAtras() {
+        rechazarMarcaDeTiempo(String.valueOf(AHORA.minusSeconds(86_400).toEpochMilli()));
+    }
+
+    private void rechazarMarcaDeTiempo(String ts) {
+        String cabecera = firma(PAGO, ts);
+
+        assertThatThrownBy(() -> servicio.procesarAviso(cabecera, REQUEST_ID, PAGO, "payment"))
+                .isInstanceOf(FirmaInvalidaException.class);
+        verifyNoInteractions(mercadoPago, pagos, avisos);
+    }
+
+    @Test
+    void aceptaUnAvisoBienFirmadoConMarcaDeTiempoEnSegundosDentroDeLaVentana() {
+        String cabecera = firma(PAGO, String.valueOf(AHORA.minusSeconds(300).getEpochSecond()));
+
+        servicio.procesarAviso(cabecera, REQUEST_ID, PAGO, "payment");
+
+        verify(mercadoPago).consultarPago(PAGO);
+    }
+
+    @Test
+    void rechazaUnAvisoBienFirmadoDeMasDeDiezMinutosEnElFuturo() {
+        rechazarMarcaDeTiempo(String.valueOf(AHORA.plusSeconds(601).toEpochMilli()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 601, 601", "601, 0, 601", "0, 601, 0", "601, 0, 0"})
+    void rechazaDosMarcasDeTiempoEnCualquierOrdenSinConsultarElPago(
+            int primeraEnSegundos, int segundaEnSegundos, int firmadaEnSegundos) {
+        String firma = firma(PAGO, String.valueOf(AHORA.minusSeconds(firmadaEnSegundos).toEpochMilli()));
+        String cabecera = "ts=" + AHORA.minusSeconds(primeraEnSegundos).toEpochMilli()
+                + ",ts=" + AHORA.minusSeconds(segundaEnSegundos).toEpochMilli()
+                + firma.substring(firma.indexOf(",v1="));
+
+        assertThatThrownBy(() -> servicio.procesarAviso(cabecera, REQUEST_ID, PAGO, "payment"))
+                .isInstanceOf(FirmaInvalidaException.class);
+        verifyNoInteractions(mercadoPago, pagos, avisos);
+    }
+
+    @Test
+    void aceptaUnAvisoDeExactamenteDiezMinutos() {
+        String cabecera = firma(PAGO, String.valueOf(AHORA.minusSeconds(600).toEpochMilli()));
+
+        servicio.procesarAviso(cabecera, REQUEST_ID, PAGO, "payment");
+
+        verify(mercadoPago).consultarPago(PAGO);
     }
 
     @Test
@@ -208,7 +272,8 @@ class PagoDePedidoServiceImplTest {
     @Test
     void sinSecretoConfiguradoTodoAvisoSeRechaza() {
         PagoDePedidoServiceImpl sinSecreto =
-                new PagoDePedidoServiceImpl("", mercadoPago, pagos, pedidos, avisos, Clock.fixed(AHORA, ZoneOffset.UTC));
+                new PagoDePedidoServiceImpl("", mercadoPago, pagos, pedidos, avisos, Clock.fixed(AHORA, ZoneOffset.UTC),
+                TransactionOperations.withoutTransaction());
 
         assertThatThrownBy(() -> sinSecreto.procesarAviso(firma(PAGO), REQUEST_ID, PAGO, "payment"))
                 .isInstanceOf(FirmaInvalidaException.class);
@@ -225,11 +290,15 @@ class PagoDePedidoServiceImplTest {
     }
 
     private static String firma(String dataId) {
+        return firma(dataId, TS);
+    }
+
+    private static String firma(String dataId, String ts) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(SECRETO.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            String manifiesto = "id:" + dataId + ";request-id:" + REQUEST_ID + ";ts:" + TS + ";";
-            return "ts=" + TS + ",v1=" + HexFormat.of().formatHex(mac.doFinal(manifiesto.getBytes(StandardCharsets.UTF_8)));
+            String manifiesto = "id:" + dataId + ";request-id:" + REQUEST_ID + ";ts:" + ts + ";";
+            return "ts=" + ts + ",v1=" + HexFormat.of().formatHex(mac.doFinal(manifiesto.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
