@@ -27,6 +27,7 @@ jobs:
       - run: ./mvnw -B -ntp verify
 
   dependencias:
+    needs: verificar
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
