@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.catalogo.api.fixture.RelojDePrueba;
 import java.time.Duration;
 import java.time.Instant;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.constraints.IntRange;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class LimiteDeIntentosServiceImplPropiedadesTest {
 
@@ -19,10 +21,22 @@ class LimiteDeIntentosServiceImplPropiedadesTest {
                 new RelojDePrueba(Instant.parse("2026-12-01T12:00:00Z")), intentosMaximos, Duration.ofMinutes(15));
     }
 
-    @Property
-    void laSiguienteReservaSeConcedeSiYSoloSiTodaviaNoSeLlegoAlMaximo(
-            @ForAll @IntRange(min = 1, max = 20) int intentosMaximos,
-            @ForAll @IntRange(min = 0, max = 19) int reservasPrevias) {
+    private static Stream<Arguments> hastaElMaximo() {
+        return combinaciones(19);
+    }
+
+    private static Stream<Arguments> pasandoElMaximo() {
+        return combinaciones(40);
+    }
+
+    private static Stream<Arguments> combinaciones(int intentos) {
+        return IntStream.rangeClosed(1, 20).boxed()
+                .flatMap(maximo -> IntStream.rangeClosed(0, intentos).mapToObj(cantidad -> Arguments.of(maximo, cantidad)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("hastaElMaximo")
+    void laSiguienteReservaSeConcedeSiYSoloSiTodaviaNoSeLlegoAlMaximo(int intentosMaximos, int reservasPrevias) {
         LimiteDeIntentosServiceImpl limite = nuevoLimite(intentosMaximos);
         int reservas = Math.min(reservasPrevias, intentosMaximos);
 
@@ -33,10 +47,9 @@ class LimiteDeIntentosServiceImplPropiedadesTest {
         assertThat(limite.reservarIntento(IP)).isEqualTo(reservas < intentosMaximos);
     }
 
-    @Property
-    void nuncaSeConcedenMasReservasQueElMaximo(
-            @ForAll @IntRange(min = 1, max = 20) int intentosMaximos,
-            @ForAll @IntRange(min = 0, max = 40) int pedidas) {
+    @ParameterizedTest
+    @MethodSource("pasandoElMaximo")
+    void nuncaSeConcedenMasReservasQueElMaximo(int intentosMaximos, int pedidas) {
         LimiteDeIntentosServiceImpl limite = nuevoLimite(intentosMaximos);
 
         int concedidas = 0;
@@ -49,10 +62,9 @@ class LimiteDeIntentosServiceImplPropiedadesTest {
         assertThat(concedidas).isEqualTo(Math.min(pedidas, intentosMaximos));
     }
 
-    @Property
-    void ningunaCantidadDeIntentosDeUnaIpBloqueaAOtra(
-            @ForAll @IntRange(min = 1, max = 20) int intentosMaximos,
-            @ForAll @IntRange(min = 0, max = 40) int intentos) {
+    @ParameterizedTest
+    @MethodSource("pasandoElMaximo")
+    void ningunaCantidadDeIntentosDeUnaIpBloqueaAOtra(int intentosMaximos, int intentos) {
         LimiteDeIntentosServiceImpl limite = nuevoLimite(intentosMaximos);
 
         for (int i = 0; i < intentos; i++) {
