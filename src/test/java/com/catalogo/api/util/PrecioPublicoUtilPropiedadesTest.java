@@ -2,56 +2,76 @@ package com.catalogo.api.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.catalogo.api.fixture.DatosAleatorios;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import net.jqwik.api.Arbitraries;
-import net.jqwik.api.Arbitrary;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.Provide;
+import java.util.Iterator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class PrecioPublicoUtilPropiedadesTest {
 
-    @Provide
-    Arbitrary<BigDecimal> precios() {
-        return Arbitraries.bigDecimals()
-                .between(new BigDecimal("0.01"), new BigDecimal("9999999999.99"))
-                .ofScale(2);
+    private static final List<String> PRECIOS_EXTREMOS = List.of("0.01", "9999999999.99");
+    private static final List<String> MARGENES_EXTREMOS = List.of("0.00", "500.00");
+
+    private static Stream<BigDecimal> precios() {
+        return DatosAleatorios.importes(PRECIOS_EXTREMOS.getFirst(), PRECIOS_EXTREMOS.getLast());
     }
 
-    @Provide
-    Arbitrary<BigDecimal> margenes() {
-        return Arbitraries.bigDecimals()
-                .between(BigDecimal.ZERO, new BigDecimal("500"))
-                .ofScale(2);
+    private static Stream<BigDecimal> margenes() {
+        return DatosAleatorios.importes(MARGENES_EXTREMOS.getFirst(), MARGENES_EXTREMOS.getLast());
     }
 
-    @Property(tries = 1000)
-    void conMargenCeroElPrecioPublicoEsElPrecioConIvaRedondeadoAlPeso(@ForAll("precios") BigDecimal precio) {
+    private static Stream<Arguments> preciosConMargen() {
+        Iterator<BigDecimal> margenes = margenes().iterator();
+        return Stream.concat(
+                PRECIOS_EXTREMOS.stream()
+                        .flatMap(precio -> MARGENES_EXTREMOS.stream().map(margen -> Arguments.of(precio, margen))),
+                precios().map(precio -> Arguments.of(precio, margenes.next())));
+    }
+
+    private static Stream<Arguments> preciosConDosMargenes() {
+        Iterator<BigDecimal> unos = margenes().iterator();
+        Iterator<BigDecimal> otros = margenes().iterator();
+        return Stream.concat(
+                PRECIOS_EXTREMOS.stream()
+                        .map(precio -> Arguments.of(precio, MARGENES_EXTREMOS.getFirst(), MARGENES_EXTREMOS.getLast())),
+                precios().map(precio -> Arguments.of(precio, unos.next(), otros.next())));
+    }
+
+    @ParameterizedTest
+    @MethodSource("precios")
+    void conMargenCeroElPrecioPublicoEsElPrecioConIvaRedondeadoAlPeso(BigDecimal precio) {
         BigDecimal esperado = precio.setScale(0, RoundingMode.HALF_UP).setScale(2);
 
         assertThat(PrecioPublicoUtil.calcular(precio, BigDecimal.ZERO)).isEqualTo(esperado);
     }
 
-    @Property(tries = 1000)
-    void elPrecioPublicoNuncaEsNegativo(@ForAll("precios") BigDecimal precio, @ForAll("margenes") BigDecimal margen) {
+    @ParameterizedTest
+    @MethodSource("preciosConMargen")
+    void elPrecioPublicoNuncaEsNegativo(BigDecimal precio, BigDecimal margen) {
         assertThat(PrecioPublicoUtil.calcular(precio, margen)).isGreaterThanOrEqualTo(BigDecimal.ZERO);
     }
 
-    @Property(tries = 1000)
+    @ParameterizedTest
+    @MethodSource("preciosConMargen")
     void elPrecioPublicoEsUnPesoEnteroConEscalaDos(
-            @ForAll("precios") BigDecimal precio, @ForAll("margenes") BigDecimal margen) {
+            BigDecimal precio, BigDecimal margen) {
         BigDecimal resultado = PrecioPublicoUtil.calcular(precio, margen);
 
         assertThat(resultado.scale()).isEqualTo(2);
         assertThat(resultado.remainder(BigDecimal.ONE)).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
-    @Property(tries = 1000)
+    @ParameterizedTest
+    @MethodSource("preciosConDosMargenes")
     void unMargenMayorNuncaDaUnPrecioMenor(
-            @ForAll("precios") BigDecimal precio,
-            @ForAll("margenes") BigDecimal unMargen,
-            @ForAll("margenes") BigDecimal otroMargen) {
+            BigDecimal precio,
+            BigDecimal unMargen,
+            BigDecimal otroMargen) {
         BigDecimal menor = unMargen.min(otroMargen);
         BigDecimal mayor = unMargen.max(otroMargen);
 
@@ -59,9 +79,10 @@ class PrecioPublicoUtilPropiedadesTest {
                 .isGreaterThanOrEqualTo(PrecioPublicoUtil.calcular(precio, menor));
     }
 
-    @Property(tries = 1000)
+    @ParameterizedTest
+    @MethodSource("preciosConMargen")
     void elPrecioPublicoQuedaAMenosDeMedioPesoDelCalculoExacto(
-            @ForAll("precios") BigDecimal precio, @ForAll("margenes") BigDecimal margen) {
+            BigDecimal precio, BigDecimal margen) {
         BigDecimal exacto = precio.multiply(BigDecimal.ONE.add(margen.movePointLeft(2)));
 
         BigDecimal diferencia = PrecioPublicoUtil.calcular(precio, margen).subtract(exacto).abs();
