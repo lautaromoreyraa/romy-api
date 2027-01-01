@@ -3,11 +3,15 @@ package com.catalogo.api.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
 
 class ConfiguracionDelLoginTest {
 
@@ -15,6 +19,18 @@ class ConfiguracionDelLoginTest {
         List<PropertySource<?>> documentos =
                 new YamlPropertySourceLoader().load(archivo, new ClassPathResource(archivo));
         return documentos.getFirst().getProperty(clave);
+    }
+
+    @Test
+    void elOrigenDelPanelLocalEstaPermitidoPorDefectoYEnElEntornoDeEjemplo() throws IOException {
+        var entorno = new Properties();
+        try (var archivo = Files.newBufferedReader(Path.of(".env.example"))) {
+            entorno.load(archivo);
+        }
+        String origen = "http://administracion.localhost:5173";
+        String configuracion = String.valueOf(propiedad("application.yml", "app.cors.allowed-origins"));
+        assertThat(new MockEnvironment().resolveRequiredPlaceholders(configuracion).split(",")).contains(origen);
+        assertThat(entorno.getProperty("APP_CORS_ALLOWED_ORIGINS", "").split(",")).contains(origen);
     }
 
     @Test
