@@ -2,24 +2,20 @@ package com.catalogo.api.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.catalogo.api.fixture.DatosAleatorios;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 import java.util.Optional;
-import net.jqwik.api.Arbitraries;
-import net.jqwik.api.Arbitrary;
-import net.jqwik.api.ForAll;
-import net.jqwik.api.Property;
-import net.jqwik.api.Provide;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class PrecioUtilPropiedadesTest {
 
-    @Provide
-    Arbitrary<BigDecimal> precios() {
-        return Arbitraries.bigDecimals()
-                .between(BigDecimal.ZERO, new BigDecimal("999999999.99"))
-                .ofScale(2);
+    private static Stream<BigDecimal> precios() {
+        return DatosAleatorios.importes("0", "999999999.99");
     }
 
     private static String formatear(BigDecimal precio, char miles, char decimal) {
@@ -37,18 +33,21 @@ class PrecioUtilPropiedadesTest {
         assertThat(interpretado).as("interpretar(\"%s\")", texto).contains(precio.setScale(2));
     }
 
-    @Property(tries = 1000)
-    void unPrecioEscritoComoEnArgentinaConPesosYMilesSeInterpretaIgual(@ForAll("precios") BigDecimal precio) {
+    @ParameterizedTest
+    @MethodSource("precios")
+    void unPrecioEscritoComoEnArgentinaConPesosYMilesSeInterpretaIgual(BigDecimal precio) {
         devuelveElMismoPrecio("$ " + formatear(precio, '.', ','), precio);
     }
 
-    @Property(tries = 1000)
-    void unPrecioEscritoComoEnEstadosUnidosConMilesSeInterpretaIgual(@ForAll("precios") BigDecimal precio) {
+    @ParameterizedTest
+    @MethodSource("precios")
+    void unPrecioEscritoComoEnEstadosUnidosConMilesSeInterpretaIgual(BigDecimal precio) {
         devuelveElMismoPrecio(formatear(precio, ',', '.'), precio);
     }
 
-    @Property(tries = 1000)
-    void elResultadoSiempreTieneEscalaDos(@ForAll("precios") BigDecimal precio) {
+    @ParameterizedTest
+    @MethodSource("precios")
+    void elResultadoSiempreTieneEscalaDos(BigDecimal precio) {
         Optional<BigDecimal> interpretado = PrecioUtil.interpretar("$ " + formatear(precio, '.', ','));
 
         assertThat(interpretado).isPresent();
